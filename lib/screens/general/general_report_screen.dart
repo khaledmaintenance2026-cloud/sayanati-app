@@ -45,6 +45,8 @@ class _GeneralReportScreenState extends State<GeneralReportScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم إرسال بلاغك، سيتواصل معك فريق الصيانة قريبًا')),
       );
+      // تُفتح الآن من قسم «المستودع العام»: نرجع إليه بعد الإرسال ليظهر البلاغ في «طلباتي».
+      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
     } catch (e) {
       setState(() => _error = 'تعذّر إرسال البلاغ، حاول مرة أخرى: $e');
     } finally {
@@ -128,14 +130,17 @@ class _GeneralReportScreenState extends State<GeneralReportScreen> {
                     icon: Icons.send_outlined,
                     onPressed: _descriptionCtrl.text.trim().isNotEmpty ? _send : null,
                   ),
-            const SizedBox(height: 14),
-            Align(
-              alignment: Alignment.center,
-              child: TextButton(
-                onPressed: () => context.read<AuthService>().signOut(),
-                child: const Text('تسجيل الخروج'),
+            // زر الخروج صار في شاشة «المستودع العام»؛ يبقى هنا فقط إن فُتحت الشاشة بلا رجوع.
+            if (!Navigator.of(context).canPop()) ...[
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.center,
+                child: TextButton(
+                  onPressed: () => context.read<AuthService>().signOut(),
+                  child: const Text('تسجيل الخروج'),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

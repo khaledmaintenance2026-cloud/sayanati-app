@@ -13,7 +13,11 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
 class SafetyPermitRequestScreen extends StatefulWidget {
-  const SafetyPermitRequestScreen({super.key});
+  /// تفاصيل موقع تُعبّأ مسبقًا (اختياري) — قسم «المستودع العام» يمرّر موقع الموظف
+  /// (مثل «مستودع التام - رجال») والموقع الافتراضي أصلًا «المستودع العام».
+  final String? initialDetail;
+
+  const SafetyPermitRequestScreen({super.key, this.initialDetail});
 
   @override
   State<SafetyPermitRequestScreen> createState() => _SafetyPermitRequestScreenState();
@@ -44,6 +48,8 @@ class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
     super.initState();
     final phone = context.read<AuthService>().currentUser?.phone;
     if (phone != null && phone.isNotEmpty) _phoneCtrl.text = phone;
+    final detail = widget.initialDetail;
+    if (detail != null && detail.isNotEmpty) _detailCtrl.text = detail;
   }
 
   @override

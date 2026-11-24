@@ -21,7 +21,7 @@ import 'screens/maintenance/maintenance_dashboard_screen.dart';
 import 'screens/production/production_lines_screen.dart';
 import 'screens/safety/safety_home_screen.dart';
 import 'screens/admin/admin_home_screen.dart';
-import 'screens/general/general_report_screen.dart';
+import 'screens/warehouse/warehouse_home_screen.dart';
 Future<void> main() async {
   print('DIAG_TEST_9182');
   WidgetsFlutterBinding.ensureInitialized();
@@ -129,7 +129,8 @@ class _AuthGateState extends State<AuthGate> {
         return const PendingApprovalScreen();
       case AuthStatus.signedIn:
         if (auth.currentUser?.role == AppRole.general) {
-          return const _BiometricLockGate(child: GeneralReportScreen());
+          // دور «قسم عام»: قسم «المستودع العام» (طلب تصريح + طلب صيانة + طلباتي) — راجع warehouse_home_screen.dart.
+          return const _BiometricLockGate(child: WarehouseHomeScreen());
         }
         return const _BiometricLockGate(child: RootNav());
     }
