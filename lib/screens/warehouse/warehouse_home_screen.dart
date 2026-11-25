@@ -126,7 +126,10 @@ class _WarehouseHomeScreenState extends State<WarehouseHomeScreen> {
                 subtitle: 'لحام، ارتفاعات، أماكن مغلقة... يعتمده قسم السلامة',
                 onTap: () async {
                   await Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => SafetyPermitRequestScreen(initialDetail: location)),
+                    MaterialPageRoute(builder: (_) => SafetyPermitRequestScreen(
+                      // «المستودع العام» هو الموقع الافتراضي أصلًا، فلا نكرره كتفصيل.
+                      initialDetail: location == 'المستودع العام' ? null : location,
+                    )),
                   );
                   if (mounted) _refresh();
                 },
