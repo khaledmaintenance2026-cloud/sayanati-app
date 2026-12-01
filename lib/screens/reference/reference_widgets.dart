@@ -186,43 +186,47 @@ class RefGuideCard extends StatelessWidget {
   }
 }
 
-class RefDocTile extends StatelessWidget {
-  final RefRow doc;
-  const RefDocTile({super.key, required this.doc});
-
-  Future<void> _open(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      // روابط الملفات تنتهي بعد نصف ساعة: نجددها قبل الفتح عند الحاجة.
-      if (!ReferenceService.instance.ticketFresh) await ReferenceService.instance.load();
-      final ok = await launchUrl(Uri.parse(ReferenceService.instance.fileUrl('${doc['file']}')), mode: LaunchMode.externalApplication);
-      if (!ok) throw ReferenceException(tr('تعذّر فتح الملف.', 'Cannot open the file.'));
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('$e')));
-    }
+IconData docKindIcon(String k) {
+  switch (k) {
+    case 'manual':
+      return Icons.menu_book_outlined;
+    case 'diagram':
+      return Icons.schema_outlined;
+    case 'parts':
+      return Icons.list_alt;
+    case 'adjust':
+      return Icons.tune;
+    case 'cert':
+      return Icons.verified_outlined;
+    default:
+      return Icons.description_outlined;
   }
+}
+
+Future<void> openRefDoc(BuildContext context, RefRow doc) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    // روابط الملفات تنتهي بعد نصف ساعة: نجددها قبل الفتح عند الحاجة.
+    if (!ReferenceService.instance.ticketFresh) await ReferenceService.instance.load();
+    final ok = await launchUrl(Uri.parse(ReferenceService.instance.fileUrl('${doc['file']}')), mode: LaunchMode.externalApplication);
+    if (!ok) throw ReferenceException(tr('تعذّر فتح الملف.', 'Cannot open the file.'));
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('$e')));
+  }
+}
+
+class RefDeptSwitch extends StatelessWidget {
+  final String dept;
+  final ValueChanged<String> onChanged;
+  const RefDeptSwitch({super.key, required this.dept, required this.onChanged});
 
   @override
-  Widget build(BuildContext context) {
-    final name = '${doc['filename'] ?? ''}';
-    final ext = name.contains('.') ? name.split('.').last.toUpperCase() : '';
-    final size = (doc['size'] as num?) ?? 0;
-    final lang = doc['lang'] == 'ar' ? tr('عربي', 'Arabic') : doc['lang'] == 'en' ? tr('إنجليزي', 'English') : '';
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        onTap: () => _open(context),
-        leading: Container(
-          width: 46,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(border: Border.all(color: AppColors.maintenance, width: 1.5), borderRadius: BorderRadius.circular(6)),
-          child: Text(ext.length > 4 ? ext.substring(0, 4) : ext, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-        ),
-        title: Text(pick(doc, 'title'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        subtitle: Text([if (lang.isNotEmpty) lang, '${(size / 1e6).toStringAsFixed(1)} MB'].join(' · '), style: const TextStyle(fontSize: 12)),
-        trailing: const Icon(Icons.open_in_new, size: 18, color: AppColors.textFaint),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SegmentedButton<String>(
+        segments: [
+          ButtonSegment(value: 'elec', icon: const Icon(Icons.bolt, size: 18), label: Text(deptLabel('elec'))),
+          ButtonSegment(value: 'mech', icon: const Icon(Icons.settings_outlined, size: 18), label: Text(deptLabel('mech'))),
+        ],
+        selected: {dept},
+        onSelectionChanged: (s) => onChanged(s.first),
+      );
 }

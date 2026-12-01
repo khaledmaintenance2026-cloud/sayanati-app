@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../theme/app_theme.dart';
+import 'reference_catalogs.dart';
 import 'reference_machine_screen.dart';
 import 'reference_service.dart';
 import 'reference_widgets.dart';
@@ -121,6 +122,17 @@ class _ReferenceHomeScreenState extends State<ReferenceHomeScreen> {
     final used = kRefCategories.where((c) => d.machines.any((m) => '${m['category'] ?? ''}' == c)).toList();
     if (d.machines.isEmpty) return [RefEmpty(tr('لم تُضف أي آلة بعد.', 'No machines added yet.'))];
     return [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton.icon(
+            icon: const Icon(Icons.library_books_outlined, size: 20),
+            label: Text(tr('الكتالوجات', 'Catalogs')),
+            onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ReferenceCatalogsScreen(data: d, dept: dept))),
+          ),
+        ),
+      ),
       if (used.length > 1)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -147,7 +159,7 @@ class _ReferenceHomeScreenState extends State<ReferenceHomeScreen> {
 
   Widget _machineTile(ReferenceData d, RefRow m, String dept) {
     int n(List<RefRow> l) => l.where((r) => r['machine_id'] == m['id'] && inDept(r, dept)).length;
-    final photo = '${m['photo'] ?? ''}';
+    final photo = machineThumb(d, m);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       clipBehavior: Clip.antiAlias,
@@ -216,7 +228,7 @@ class _ReferenceHomeScreenState extends State<ReferenceHomeScreen> {
       if (gs.isNotEmpty) RefHeading(tr('التعليمات', 'Instructions')),
       for (final g in gs) ...[RefGuideCard(guide: g), link(g, 1)],
       if (ds.isNotEmpty) RefHeading(tr('الكتالوجات', 'Catalogs')),
-      for (final x in ds) ...[RefDocTile(doc: x), link(x, 2)],
+      Wrap(spacing: 12, runSpacing: 12, children: [for (final x in ds) SizedBox(width: 160, height: 262, child: RefDocCard(doc: x))]),
     ];
   }
 }

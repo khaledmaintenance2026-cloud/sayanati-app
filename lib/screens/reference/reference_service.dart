@@ -134,7 +134,7 @@ String normalize(String s) => s
     .replaceAll('ى', 'ي')
     .replaceAllMapped(RegExp(r'[٠-٩]'), (m) => '${'٠١٢٣٤٥٦٧٨٩'.indexOf(m[0]!)}');
 
-const Set<String> _notSearchable = {'id', 'machine_id', 'photo', 'file', 'dept', 'kind', 'lang', 'size', 'category'};
+const Set<String> _notSearchable = {'id', 'machine_id', 'photo', 'file', 'dept', 'kind', 'lang', 'size', 'category', 'cover'};
 
 bool matches(RefRow r, List<String> words) {
   if (words.isEmpty) return true;
@@ -166,6 +166,30 @@ String categoryLabel(String c) {
       return tr('معدات الورشة', 'Workshop equipment');
     default:
       return tr('غير مصنف', 'Uncategorized');
+  }
+}
+
+const List<String> kDocKinds = ['manual', 'diagram', 'parts', 'adjust', 'cert', ''];
+
+String docKindOf(RefRow d) {
+  final k = '${d['kind'] ?? ''}';
+  return kDocKinds.contains(k) ? k : '';
+}
+
+String docKindLabel(String k) {
+  switch (k) {
+    case 'manual':
+      return tr('أدلة التشغيل والصيانة', 'Manuals');
+    case 'diagram':
+      return tr('المخططات والرسومات', 'Diagrams and drawings');
+    case 'parts':
+      return tr('قوائم قطع الغيار', 'Spare parts lists');
+    case 'adjust':
+      return tr('الضبط والمعايرة', 'Adjustment and calibration');
+    case 'cert':
+      return tr('الشهادات والبرامج', 'Certificates and software');
+    default:
+      return tr('ملفات أخرى', 'Other files');
   }
 }
 
