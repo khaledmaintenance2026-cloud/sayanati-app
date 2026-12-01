@@ -10,6 +10,8 @@ import '../maintenance/inventory_dashboard_screen.dart' show InventoryDashboardS
 import '../mamoul/mamoul_home_screen.dart' show MamoulHomeScreen, canOpenMamoulMonitor, kMamoulWomenFacility;
 import '../mamoul/mamoul_op_reports_home_screen.dart' show MamoulOpReportsHomeScreen;
 import '../mamoul/mamoul_widgets.dart' show kMamoulColor;
+import '../reference/reference_home_screen.dart' show ReferenceHomeScreen;
+import '../reference/reference_service.dart' show ReferenceService;
 import '../overtime/overtime_home_screen.dart' show OvertimeHomeScreen, canOpenOvertimeTab;
 import '../overtime/overtime_widgets.dart' show kOvertimeColor;
 
@@ -36,6 +38,9 @@ const String kToolOvertime = 'overtime';
 /// تقرير تشغيل المعمول (ورقة QMS-PD-006): زر داخل الإنتاج ← «مصنع النساء» فقط.
 const String kToolMamoulReport = 'mamoul_report';
 
+/// مرجع الصيانة (مكائن، قطع، تعليمات، كتالوجات): لقائمة أسماء محددة فقط — القيد الملزم على خادم المرجع.
+const String kToolReference = 'reference';
+
 /// الأقسام التي يراها المستخدم، بالترتيب المعتمد (إنتاج، صيانة، سلامة، إدارة).
 List<String> visibleSections(AppUser? user) {
   final out = <String>[];
@@ -57,6 +62,7 @@ bool canUseTool(String tool, AppUser? user) {
   if (tool == kToolLeaves) return canOpenLeaves(user);
   if (tool == kToolMamoul) return canOpenMamoulMonitor(user);
   if (tool == kToolMamoulReport) return canOpenMamoulMonitor(user);
+  if (tool == kToolReference) return ReferenceService.instance.level.value != null;
   if (tool == kToolInventory) return r == AppRole.admin || isMaintenanceRole(r) || isInventoryOnlyRole(r);
   return false;
 }
@@ -65,6 +71,7 @@ String toolLabel(String tool) {
   if (tool == kToolLeaves) return 'إجازات الموظفين';
   if (tool == kToolInventory) return 'المخزون';
   if (tool == kToolMamoul) return 'المعمول';
+  if (tool == kToolReference) return 'مرجع الصيانة';
   if (tool == kToolMamoulReport) return 'تقرير تشغيل المعمول';
   return 'العمل الإضافي';
 }
@@ -73,12 +80,14 @@ IconData toolIcon(String tool) {
   if (tool == kToolLeaves) return Icons.beach_access_outlined;
   if (tool == kToolInventory) return Icons.inventory_2_outlined;
   if (tool == kToolMamoul) return Icons.precision_manufacturing_outlined;
+  if (tool == kToolReference) return Icons.menu_book_outlined;
   if (tool == kToolMamoulReport) return Icons.assignment_outlined;
   return Icons.more_time_outlined;
 }
 
 Color toolColor(String tool) {
   if (tool == kToolLeaves) return kLeavesColor;
+  if (tool == kToolReference) return AppColors.maintenance;
   if (tool == kToolInventory) return AppColors.inventory;
   if (tool == kToolMamoul || tool == kToolMamoulReport) return kMamoulColor;
   return kOvertimeColor;
@@ -89,6 +98,7 @@ String? _homeSectionOf(String tool) {
   if (tool == kToolLeaves) return kSectionProduction;
   if (tool == kToolInventory) return kSectionMaintenance;
   if (tool == kToolMamoul) return kSectionMaintenance;
+  if (tool == kToolReference) return kSectionMaintenance;
   return null;
 }
 
@@ -100,7 +110,7 @@ List<String> toolsForSection(String section, AppUser? user, {String? facility}) 
   final sections = visibleSections(user);
   if (!sections.contains(section)) return out;
 
-  const ordered = <String>[kToolLeaves, kToolInventory, kToolMamoul];
+  const ordered = <String>[kToolReference, kToolLeaves, kToolInventory, kToolMamoul];
   for (final tool in ordered) {
     if (!canUseTool(tool, user)) continue;
     final home = _homeSectionOf(tool);
@@ -130,6 +140,8 @@ void openSectionTool(BuildContext context, String tool) {
     screen = const InventoryDashboardScreen();
   } else if (tool == kToolMamoul) {
     screen = const MamoulHomeScreen();
+  } else if (tool == kToolReference) {
+    screen = const ReferenceHomeScreen();
   } else if (tool == kToolMamoulReport) {
     screen = const MamoulOpReportsHomeScreen();
   } else {
@@ -151,6 +163,15 @@ class SectionToolsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthService>().currentUser;
+    // بعد انتهاء البناء: قد يغيّر المستوى فيُعاد رسم الشريط.
+    Future<void>.microtask(ReferenceService.instance.ensureAccess);
+    return ValueListenableBuilder<String?>(
+      valueListenable: ReferenceService.instance.level,
+      builder: (context, _, __) => _bar(context, user),
+    );
+  }
+
+  Widget _bar(BuildContext context, AppUser? user) {
     final tools = toolsForSection(section, user, facility: facility);
     if (tools.isEmpty) return const SizedBox.shrink();
 
