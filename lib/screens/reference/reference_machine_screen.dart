@@ -123,7 +123,7 @@ class _ReferenceMachineScreenState extends State<ReferenceMachineScreen> {
                                       ),
                                       const SizedBox(height: 10),
                                       if (shownParts.isEmpty) RefEmpty(tr('لا توجد قطع.', 'No parts.')),
-                                      for (final p in shownParts) RefPartCard(part: p),
+                                      RefColumns(children: [for (final p in shownParts) RefPartCard(part: p)]),
                                     ],
                                   ),
                                   ListView(

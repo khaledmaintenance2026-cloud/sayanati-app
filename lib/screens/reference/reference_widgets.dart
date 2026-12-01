@@ -37,6 +37,29 @@ class RefSearchField extends StatelessWidget {
       );
 }
 
+/// يوزّع البطاقات على أعمدة حسب عرض الشاشة (عمود واحد في الجوال).
+class RefColumns extends StatelessWidget {
+  final List<Widget> children;
+  const RefColumns({super.key, required this.children});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) {
+          final n = (box.maxWidth / 400).floor().clamp(1, 3);
+          if (n == 1) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var c = 0; c < n; c++) ...[
+                if (c > 0) const SizedBox(width: 12),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (var i = c; i < children.length; i += n) children[i]])),
+              ],
+            ],
+          );
+        },
+      );
+}
+
 class RefHeading extends StatelessWidget {
   final String text;
   const RefHeading(this.text, {super.key});

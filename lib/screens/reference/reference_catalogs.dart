@@ -24,9 +24,10 @@ class RefMachineSide extends StatelessWidget {
   final Object? currentId;
   final String dept;
   final VoidCallback? onAll;
+  final String? onAllLabel;
   final ValueChanged<RefRow> onSelect;
   final VoidCallback onClose;
-  const RefMachineSide({super.key, required this.data, required this.currentId, required this.dept, this.onAll, required this.onSelect, required this.onClose});
+  const RefMachineSide({super.key, required this.data, required this.currentId, required this.dept, this.onAll, this.onAllLabel, required this.onSelect, required this.onClose});
 
   @override
   Widget build(BuildContext context) {
@@ -47,11 +48,11 @@ class RefMachineSide extends StatelessWidget {
             if (onAll != null)
               ListTile(
                 dense: true,
-                selected: currentId == null,
+                selected: currentId == null && onAllLabel == null,
                 selectedTileColor: AppColors.divider,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                 leading: const Icon(Icons.library_books_outlined),
-                title: Text(tr('كل الكتالوجات', 'All catalogs'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(onAllLabel ?? tr('كل الكتالوجات', 'All catalogs'), style: const TextStyle(fontWeight: FontWeight.bold)),
                 onTap: onAll,
               ),
             for (final c in kRefCategories)
