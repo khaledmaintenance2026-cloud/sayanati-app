@@ -23,7 +23,9 @@ class ReferenceData {
   final List<RefRow> parts;
   final List<RefRow> guides;
   final List<RefRow> docs;
-  ReferenceData(this.machines, this.parts, this.guides, this.docs);
+  /// خادم المرجع يدعم المساعد (لا يظهر زره قبل تحديث الخادم).
+  final bool ai;
+  ReferenceData(this.machines, this.parts, this.guides, this.docs, {this.ai = false});
 }
 
 /// الوصول محصور بقائمة الأسماء التي يحددها المدير/مسؤول الصيانة في المرجع. إخفاء التبويب هنا
@@ -92,7 +94,7 @@ class ReferenceService {
       _ticketUntil = DateTime.now().add(Duration(milliseconds: (t['ms'] as num).toInt()) - const Duration(minutes: 2));
     }
     List<RefRow> rows(String k) => ((d[k] as List?) ?? const []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-    return ReferenceData(rows('machines'), rows('parts'), rows('guides'), rows('docs'));
+    return ReferenceData(rows('machines'), rows('parts'), rows('guides'), rows('docs'), ai: d['ai'] == true);
   }
 
   bool get ticketFresh => DateTime.now().isBefore(_ticketUntil);
@@ -134,7 +136,7 @@ String normalize(String s) => s
     .replaceAll('ى', 'ي')
     .replaceAllMapped(RegExp(r'[٠-٩]'), (m) => '${'٠١٢٣٤٥٦٧٨٩'.indexOf(m[0]!)}');
 
-const Set<String> _notSearchable = {'id', 'machine_id', 'photo', 'file', 'dept', 'kind', 'lang', 'size', 'category', 'cover'};
+const Set<String> _notSearchable = {'id', 'machine_id', 'photo', 'file', 'dept', 'kind', 'lang', 'size', 'category', 'cover', 'photo_kind', 'photo_src', 'link'};
 
 bool matches(RefRow r, List<String> words) {
   if (words.isEmpty) return true;

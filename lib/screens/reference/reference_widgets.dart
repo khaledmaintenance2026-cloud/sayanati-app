@@ -95,7 +95,8 @@ class RefPhoto extends StatelessWidget {
   final String file;
   final double size;
   final String dept;
-  const RefPhoto({super.key, required this.file, required this.size, required this.dept});
+  final BoxFit fit;
+  const RefPhoto({super.key, required this.file, required this.size, required this.dept, this.fit = BoxFit.cover});
 
   @override
   Widget build(BuildContext context) {
@@ -109,9 +110,75 @@ class RefPhoto extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       child: file.isEmpty
           ? icon
-          : Image.network(ReferenceService.instance.fileUrl(file), width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => icon),
+          : Container(color: Colors.white, child: Image.network(ReferenceService.instance.fileUrl(file), width: size, height: size, fit: fit, errorBuilder: (_, __, ___) => icon)),
     );
   }
+}
+
+/// مصدر صورة القطعة: مطابقة للرقم، أو من نفس السلسلة، أو شكل عام للنوع.
+class RefPhotoKind extends StatelessWidget {
+  final String kind;
+  const RefPhotoKind(this.kind, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = kind == 'exact' ? AppColors.successText : kind == 'series' ? AppColors.maintenance : AppColors.warningText;
+    final text = kind == 'exact' ? tr('صورة مطابقة', 'Exact photo') : kind == 'series' ? tr('من نفس السلسلة', 'Same series') : tr('صورة توضيحية للنوع', 'General picture');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(4)),
+      child: Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 10.5, color: color, fontWeight: FontWeight.bold)),
+    );
+  }
+}
+
+void showRefPart(BuildContext context, RefRow part) {
+  String v(String k) => '${part[k] ?? ''}';
+  showDialog<void>(
+    context: context,
+    builder: (context) => Directionality(
+      textDirection: refLang.value == 'ar' ? TextDirection.rtl : TextDirection.ltr,
+      child: Dialog(
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  height: 320,
+                  width: double.infinity,
+                  child: ColoredBox(
+                    color: Colors.white,
+                    child: InteractiveViewer(child: Image.network(ReferenceService.instance.fileUrl(v('photo')), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: AppColors.textFaint))),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(pick(part, 'name'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                if (v('part_no').isNotEmpty) SelectableText('${v('part_no')}   ${v('maker')}', textDirection: TextDirection.ltr, style: const TextStyle(color: AppColors.maintenance, fontWeight: FontWeight.w600)),
+                if (v('photo_kind').isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [RefPhotoKind(v('photo_kind')), Text(v('photo_src'), textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted))]),
+                  const SizedBox(height: 8),
+                  Text(tr('قبل الطلب أو التركيب طابق الرقم المكتوب على القطعة نفسها.', 'Before ordering or fitting, match the number printed on the part itself.'), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                ],
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  children: [
+                    if (v('link').startsWith('http')) OutlinedButton.icon(onPressed: () => launchUrl(Uri.parse(v('link')), mode: LaunchMode.externalApplication), icon: const Icon(Icons.open_in_new, size: 16), label: Text(tr('صفحة الشركة', 'Maker page'))),
+                    FilledButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('إغلاق', 'Close'))),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class RefPartCard extends StatelessWidget {
@@ -138,7 +205,16 @@ class RefPartCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (v('photo').isNotEmpty) ...[RefPhoto(file: v('photo'), size: 52, dept: v('dept')), const SizedBox(width: 10)],
+            SizedBox(
+              width: 92,
+              child: Column(
+                children: [
+                  InkWell(onTap: v('photo').isEmpty ? null : () => showRefPart(context, part), child: RefPhoto(file: v('photo'), size: 92, dept: v('dept'), fit: BoxFit.contain)),
+                  if (v('photo').isNotEmpty && v('photo_kind').isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: RefPhotoKind(v('photo_kind'))),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
