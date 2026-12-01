@@ -122,8 +122,8 @@ class RefPhotoKind extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = kind == 'exact' ? AppColors.successText : kind == 'series' ? AppColors.maintenance : AppColors.warningText;
-    final text = kind == 'exact' ? tr('صورة مطابقة', 'Exact photo') : kind == 'series' ? tr('من نفس السلسلة', 'Same series') : tr('صورة توضيحية للنوع', 'General picture');
+    final color = kind == 'exact' ? AppColors.successText : kind == 'series' ? AppColors.maintenance : kind == 'manual' ? AppColors.inventory : AppColors.warningText;
+    final text = kind == 'exact' ? tr('صورة مطابقة', 'Exact photo') : kind == 'series' ? tr('من نفس السلسلة', 'Same series') : kind == 'manual' ? tr('من دليل الماكينة', 'From the manual') : tr('صورة توضيحية للنوع', 'General picture');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(4)),
