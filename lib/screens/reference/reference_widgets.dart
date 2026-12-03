@@ -155,39 +155,117 @@ class RefPhotoKind extends StatelessWidget {
   }
 }
 
+/// مصدر خطوات التركيب: قيم من دليل الماكينة، أو طريقة عامة للنوع، أو كتبها الفريق.
+class RefInfoSource extends StatelessWidget {
+  final String src;
+  const RefInfoSource(this.src, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = src == 'manual' ? AppColors.inventory : src == 'own' ? AppColors.successText : AppColors.warningText;
+    final text = src == 'manual' ? tr('مع قيم من دليل الماكينة', 'With values from the machine manual') : src == 'own' ? tr('كتبها فريق الصيانة', 'Written by the maintenance team') : tr('طريقة عامة لهذا النوع من القطع', 'General method for this type of part');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(4)),
+      child: Text(text, style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.bold)),
+    );
+  }
+}
+
+/// خطوات مرقمة: كل سطر يبدأ برقم يُعرض كبند مستقل.
+class RefSteps extends StatelessWidget {
+  final String text;
+  const RefSteps(this.text, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = text.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final l in lines)
+          Builder(builder: (context) {
+            final m = RegExp(r'^\s*(\d+)[.)]\s+(.*)$').firstMatch(l);
+            if (m == null) return Padding(padding: const EdgeInsets.only(bottom: 4), child: RefText(iso(l)));
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    margin: const EdgeInsetsDirectional.only(end: 8, top: 2),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(color: AppColors.maintenance.withValues(alpha: 0.12), shape: BoxShape.circle),
+                    child: Text(m.group(1)!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.maintenance)),
+                  ),
+                  Expanded(child: RefText(iso(m.group(2)!))),
+                ],
+              ),
+            );
+          }),
+      ],
+    );
+  }
+}
+
+bool refHasInfo(RefRow p) => '${p['fit_ar'] ?? ''}'.isNotEmpty || '${p['fit_en'] ?? ''}'.isNotEmpty;
+
 void showRefPart(BuildContext context, RefRow part) {
   String v(String k) => '${part[k] ?? ''}';
+  // Steps are read raw: numbering is matched before the text is prepared for mixed directions.
+  String raw(String f) => v('${f}_${refLang.value}').isNotEmpty ? v('${f}_${refLang.value}') : v('${f}_${refLang.value == 'ar' ? 'en' : 'ar'}');
+  final use = pick(part, 'use'), fit = raw('fit'), spec = pick(part, 'spec');
+  Widget head(String t) => Padding(padding: const EdgeInsets.only(top: 14, bottom: 6), child: Text(t, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)));
   showDialog<void>(
     context: context,
     builder: (context) => Directionality(
       textDirection: refLang.value == 'ar' ? TextDirection.rtl : TextDirection.ltr,
       child: Dialog(
         clipBehavior: Clip.antiAlias,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
+          constraints: const BoxConstraints(maxWidth: 680),
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  height: 320,
-                  width: double.infinity,
-                  child: ColoredBox(
-                    color: Colors.white,
-                    child: InteractiveViewer(child: Image.network(ReferenceService.instance.fileUrl(v('photo')), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: AppColors.textFaint))),
+                if (v('photo').isNotEmpty) ...[
+                  SizedBox(
+                    height: 260,
+                    width: double.infinity,
+                    child: ColoredBox(
+                      color: Colors.white,
+                      child: InteractiveViewer(child: Image.network(ReferenceService.instance.fileUrl(v('photo')), fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: AppColors.textFaint))),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(pick(part, 'name'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                if (v('part_no').isNotEmpty) SelectableText('${v('part_no')}   ${v('maker')}', textDirection: TextDirection.ltr, style: const TextStyle(color: AppColors.maintenance, fontWeight: FontWeight.w600)),
-                if (v('photo_kind').isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                ],
+                Text(pick(part, 'name'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+                if (v('part_no').isNotEmpty || v('pos').isNotEmpty || v('maker').isNotEmpty)
+                  SelectableText([v('part_no'), v('pos'), v('maker')].where((e) => e.isNotEmpty).join('   |   '), textDirection: TextDirection.ltr, style: const TextStyle(color: AppColors.maintenance, fontWeight: FontWeight.w600)),
+                if (spec.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: RefText(spec, style: const TextStyle(fontSize: 13, height: 1.6, color: AppColors.textSecondary))),
+                if (v('photo').isNotEmpty && v('photo_kind').isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [RefPhotoKind(v('photo_kind')), Text(v('photo_src'), textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted))]),
-                  const SizedBox(height: 8),
-                  Text(tr('قبل الطلب أو التركيب طابق الرقم المكتوب على القطعة نفسها.', 'Before ordering or fitting, match the number printed on the part itself.'), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                 ],
-                const SizedBox(height: 12),
+                if (use.isNotEmpty) ...[const Divider(height: 24, color: AppColors.border), head(tr('ما هي القطعة ووظيفتها', 'What it is and what it does')), RefText(use)],
+                if (fit.isNotEmpty) ...[
+                  const Divider(height: 24, color: AppColors.border),
+                  Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [Text(tr('طريقة الفك والتركيب', 'How to remove and fit it'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)), if (v('info_src').isNotEmpty) RefInfoSource(v('info_src'))]),
+                  const SizedBox(height: 10),
+                  RefSteps(fit),
+                  Container(
+                    margin: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: AppColors.warningText.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8)),
+                    child: Text(tr('قبل التنفيذ طابق الخطوات مع دليل الماكينة والملصق على القطعة نفسها. لا تعمل والماكينة مكهربة أو تحت ضغط.', 'Before acting, match these steps with the machine manual and the label on the part itself. Never work on a live or pressurised machine.'), style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  ),
+                ] else
+                  Padding(padding: const EdgeInsets.only(top: 14), child: Text(tr('لم تُكتب معلومات التركيب لهذه القطعة بعد.', 'No fitting information has been written for this part yet.'), style: const TextStyle(color: AppColors.textMuted))),
+                const SizedBox(height: 14),
                 Wrap(
                   spacing: 10,
                   children: [
@@ -223,7 +301,10 @@ class RefPartCard extends StatelessWidget {
     ].join(' · ');
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => showRefPart(context, part),
+        child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -232,7 +313,7 @@ class RefPartCard extends StatelessWidget {
               width: 92,
               child: Column(
                 children: [
-                  InkWell(onTap: v('photo').isEmpty ? null : () => showRefPart(context, part), child: RefPhoto(file: v('photo'), size: 92, dept: v('dept'), fit: BoxFit.contain)),
+                  RefPhoto(file: v('photo'), size: 92, dept: v('dept'), fit: BoxFit.contain),
                   if (v('photo').isNotEmpty && v('photo_kind').isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: RefPhotoKind(v('photo_kind'))),
                 ],
               ),
@@ -252,11 +333,21 @@ class RefPartCard extends StatelessWidget {
                   if (spec.isNotEmpty) RefText(spec, style: const TextStyle(fontSize: 12.5, height: 1.55, color: AppColors.textSecondary)),
                   if (line.isNotEmpty) Text(iso(line), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                   if (low) Text(tr('الكمية ناقصة', 'Low stock'), style: const TextStyle(fontSize: 12, color: AppColors.warningText, fontWeight: FontWeight.bold)),
+                  if (refHasInfo(part))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Icon(Icons.build_outlined, size: 15, color: AppColors.maintenance),
+                        const SizedBox(width: 4),
+                        Text(tr('التفاصيل وطريقة التركيب', 'Details and how to fit'), style: const TextStyle(fontSize: 12.5, color: AppColors.maintenance, fontWeight: FontWeight.bold)),
+                      ]),
+                    ),
                 ],
               ),
             ),
           ],
         ),
+      ),
       ),
     );
   }

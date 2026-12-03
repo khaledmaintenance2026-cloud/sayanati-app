@@ -10,7 +10,19 @@ import 'reference_machine_screen.dart';
 import 'reference_service.dart';
 import 'reference_widgets.dart';
 
-/// المساعد: يبحث في بيانات المرجع لحظة السؤال، والجواب يُكتب على كمبيوتر المصنع نفسه.
+/// سؤال واحد وجوابه في المحادثة.
+class _Turn {
+  final String q;
+  final String machine;
+  String text = '';
+  String state = 'think'; // think | wait | done | none
+  String error = '';
+  List<RefRow> sources = const [];
+  _Turn(this.q, this.machine);
+}
+
+/// المساعد بشكل محادثة بسيطة: الأسئلة والأجوبة تحت بعضها، وخانة الكتابة في الأسفل.
+/// يبحث في بيانات المرجع لحظة السؤال، والجواب يُكتب على كمبيوتر المصنع نفسه.
 class ReferenceAssistantScreen extends StatefulWidget {
   final ReferenceData data;
   const ReferenceAssistantScreen({super.key, required this.data});
@@ -21,25 +33,28 @@ class ReferenceAssistantScreen extends StatefulWidget {
 
 class _ReferenceAssistantScreenState extends State<ReferenceAssistantScreen> {
   final _q = TextEditingController();
+  final _scroll = ScrollController();
+  final List<_Turn> _turns = [];
   int _machine = 0;
-  String _text = '';
-  String _state = ''; // think | wait | done | none
-  String _error = '';
-  List<RefRow> _sources = const [];
   http.Client? _client;
 
   @override
   void dispose() {
     _client?.close();
     _q.dispose();
+    _scroll.dispose();
     super.dispose();
   }
+
+  void _toEnd() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      });
 
   void _stop() {
     _client?.close();
     setState(() {
       _client = null;
-      _state = _text.isEmpty ? '' : 'done';
+      if (_turns.isNotEmpty && _turns.last.state != 'done') _turns.last.state = _turns.last.text.isEmpty ? '' : 'done';
     });
   }
 
@@ -56,19 +71,25 @@ class _ReferenceAssistantScreenState extends State<ReferenceAssistantScreen> {
     }
   }
 
+  String _machineName(int id) {
+    for (final m in widget.data.machines) {
+      if ((m['id'] as num).toInt() == id) return pick(m, 'name');
+    }
+    return '';
+  }
+
   Future<void> _ask() async {
     final q = _q.text.trim();
-    if (q.isEmpty) return;
-    FocusScope.of(context).unfocus();
+    if (q.isEmpty || _client != null) return;
     _client?.close();
     final client = http.Client();
+    final turn = _Turn(q, _machine == 0 ? '' : _machineName(_machine));
     setState(() {
       _client = client;
-      _text = '';
-      _error = '';
-      _sources = const [];
-      _state = 'think';
+      _turns.add(turn);
+      _q.clear();
     });
+    _toEnd();
     bool mine() => mounted && identical(_client, client);
     try {
       final req = http.Request('POST', Uri.parse('$kReferenceBaseUrl/api/ask'))
@@ -86,22 +107,23 @@ class _ReferenceAssistantScreenState extends State<ReferenceAssistantScreen> {
         final o = jsonDecode(line) as Map<String, dynamic>;
         if (o['beat'] != null) continue;
         setState(() {
-          if (o['sources'] is List) _sources = (o['sources'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
-          if (o['wait'] != null) _state = 'wait';
-          if (o['start'] != null) _state = 'think';
-          if (o['t'] != null) _text += '${o['t']}';
-          if (o['error'] != null) _error = _errorText('${o['error']}');
-          if (o['done'] == true) _state = o['none'] == true ? 'none' : 'done';
+          if (o['sources'] is List) turn.sources = (o['sources'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+          if (o['wait'] != null) turn.state = 'wait';
+          if (o['start'] != null) turn.state = 'think';
+          if (o['t'] != null) turn.text += '${o['t']}';
+          if (o['error'] != null) turn.error = _errorText('${o['error']}');
+          if (o['done'] == true) turn.state = o['none'] == true ? 'none' : 'done';
         });
+        _toEnd();
       }
     } catch (e) {
-      if (mine()) setState(() => _error = _errorText(e is ReferenceException ? e.message : ''));
+      if (mine()) setState(() => turn.error = _errorText(e is ReferenceException ? e.message : ''));
     } finally {
       client.close();
       if (mine()) {
         setState(() {
           _client = null;
-          if (_state == 'think' || _state == 'wait') _state = '';
+          if (turn.state == 'think' || turn.state == 'wait') turn.state = '';
         });
       }
     }
@@ -116,6 +138,136 @@ class _ReferenceAssistantScreenState extends State<ReferenceAssistantScreen> {
     }
   }
 
+  Widget _bubble({required Widget child, required bool mine}) => Align(
+        alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: mine ? AppColors.maintenance.withValues(alpha: 0.10) : AppColors.surface,
+              border: Border.all(color: mine ? AppColors.maintenance.withValues(alpha: 0.25) : AppColors.border),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: child,
+          ),
+        ),
+      );
+
+  Widget _turn(_Turn t) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _bubble(
+            mine: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              RefText(t.q, style: const TextStyle(fontSize: 14, height: 1.6, fontWeight: FontWeight.w600)),
+              if (t.machine.isNotEmpty) Text(t.machine, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+            ]),
+          ),
+          _bubble(
+            mine: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (t.error.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(t.error, style: const TextStyle(color: AppColors.warningText, fontWeight: FontWeight.bold))),
+                if (t.state == 'none')
+                  Text(tr('لم أجد شيئاً في المرجع عن هذا السؤال. جرّب اسم الآلة أو رقم القطعة.', 'Nothing in the reference matches. Try the machine name or part number.'), style: const TextStyle(color: AppColors.textMuted))
+                else if (t.text.isEmpty && (t.state == 'think' || t.state == 'wait'))
+                  Row(children: [
+                    const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(t.state == 'wait' ? tr('سؤال آخر قيد الإجابة، دورك بعده…', 'Another question is being answered, yours is next…') : tr('يقرأ المراجع ويكتب الجواب، قد يستغرق دقيقة…', 'Reading the references and writing, this may take a minute…'), style: const TextStyle(color: AppColors.textMuted))),
+                  ])
+                else if (t.text.isNotEmpty)
+                  RefText(iso(t.text.replaceAll('**', '').replaceAll(RegExp(r'^\s*\* ', multiLine: true), '• ')), style: const TextStyle(fontSize: 14.5, height: 1.8)),
+                if (t.text.isNotEmpty && t.state == 'done')
+                  Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('الجواب مكتوب آلياً وقد يخطئ. ارجع إلى المرجع المذكور قبل التنفيذ.', 'This answer is machine written and can be wrong. Check the cited reference before acting.'), style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted))),
+                if (t.sources.isNotEmpty)
+                  Theme(
+                    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                    child: ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      childrenPadding: EdgeInsets.zero,
+                      title: Text('${tr('المراجع', 'References')} (${t.sources.length})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.maintenance)),
+                      children: [
+                        for (final s in t.sources)
+                          ListTile(
+                            key: ValueKey('${s['type']}-${s['id']}-${s['n']}'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(iso('[${s['n']}] ${s['title']}'), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                            subtitle: Text(iso('${s['label']} · ${s['machine']} · ${s['dept_label']}'), style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                            trailing: const Icon(Icons.chevron_right, size: 18),
+                            onTap: () => _open(s),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+
+  Widget _composer() => Material(
+        color: AppColors.surface,
+        elevation: 6,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 820),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<int>(
+                      initialValue: _machine,
+                      isExpanded: true,
+                      decoration: InputDecoration(isDense: true, labelText: tr('الآلة', 'Machine'), border: const OutlineInputBorder()),
+                      items: [
+                        DropdownMenuItem(value: 0, child: Text(tr('كل المكائن', 'All machines'))),
+                        for (final m in widget.data.machines) DropdownMenuItem(value: (m['id'] as num).toInt(), child: Text(pick(m, 'name'), overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (v) => setState(() => _machine = v ?? 0),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _q,
+                            maxLength: 500,
+                            minLines: 1,
+                            maxLines: 4,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _ask(),
+                            decoration: InputDecoration(
+                              hintText: tr('اكتب سؤالك هنا…', 'Type your question…'),
+                              counterText: '',
+                              isDense: true,
+                              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (_client != null)
+                          OutlinedButton(onPressed: _stop, child: Text(tr('إيقاف', 'Stop')))
+                        else
+                          FilledButton(onPressed: _ask, child: Text(tr('إرسال', 'Send'))),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String>(
         valueListenable: refLang,
@@ -123,109 +275,42 @@ class _ReferenceAssistantScreenState extends State<ReferenceAssistantScreen> {
           textDirection: lang == 'ar' ? TextDirection.rtl : TextDirection.ltr,
           child: Scaffold(
             appBar: AppBar(
-              title: Text(tr('المساعد الذكي', 'Assistant'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              actions: const [RefLangButton()],
+              title: Text(tr('المساعد', 'Assistant'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              actions: [
+                if (_turns.isNotEmpty && _client == null) IconButton(tooltip: tr('محادثة جديدة', 'New conversation'), icon: const Icon(Icons.delete_sweep_outlined), onPressed: () => setState(_turns.clear)),
+                const RefLangButton(),
+              ],
             ),
-            body: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
-                  children: [
-                    Text(tr('اسأل عن أي آلة أو قطعة أو عطل. الجواب من بيانات المرجع فقط، ولا يخرج شيء من المصنع.', 'Ask about any machine, part or fault. Answers come only from this reference and stay on site.'), style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _q,
-                      maxLength: 500,
-                      minLines: 2,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _ask(),
-                      decoration: InputDecoration(
-                        hintText: tr('مثال: ماكينة Sollas 20 لا تعمل بعد زر Start، ما السبب؟', 'Example: Sollas 20 does not run after Start, why?'),
-                        filled: true,
-                        fillColor: AppColors.surface,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: _machine,
-                            isExpanded: true,
-                            decoration: const InputDecoration(isDense: true, border: OutlineInputBorder()),
-                            items: [
-                              DropdownMenuItem(value: 0, child: Text(tr('كل المكائن', 'All machines'))),
-                              for (final m in widget.data.machines) DropdownMenuItem(value: (m['id'] as num).toInt(), child: Text(pick(m, 'name'), overflow: TextOverflow.ellipsis)),
-                            ],
-                            onChanged: (v) => setState(() => _machine = v ?? 0),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        if (_client != null)
-                          OutlinedButton(onPressed: _stop, child: Text(tr('إيقاف', 'Stop')))
-                        else
-                          FilledButton.icon(onPressed: _ask, icon: const Icon(Icons.auto_awesome, size: 18), label: Text(tr('اسأل', 'Ask'))),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    if (_state == 'none') RefEmpty(tr('لم أجد شيئاً في المرجع عن هذا السؤال. جرّب اسم الآلة أو رقم القطعة.', 'Nothing in the reference matches. Try the machine name or part number.')),
-                    if (_error.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error, style: const TextStyle(color: AppColors.warningText, fontWeight: FontWeight.bold))),
-                    if (_text.isNotEmpty || _state == 'think' || _state == 'wait')
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (_text.isEmpty)
-                                Row(
-                                  children: [
-                                    const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Text(
-                                        _state == 'wait' ? tr('سؤال آخر قيد الإجابة، دورك بعده…', 'Another question is being answered, yours is next…') : tr('يقرأ المراجع ويكتب الجواب، قد يستغرق دقيقة…', 'Reading the references and writing, this may take a minute…'),
-                                        style: const TextStyle(color: AppColors.textMuted),
-                                      ),
-                                    ),
-                                  ],
-                                )
-                              else
-                                RefText(iso(_text.replaceAll('**', '').replaceAll(RegExp(r'^\s*\* ', multiLine: true), '• ')), style: const TextStyle(fontSize: 14.5, height: 1.8)),
-                              if (_text.isNotEmpty && _state == 'done') ...[
-                                const Divider(height: 24, color: AppColors.border),
-                                Text(tr('الجواب مكتوب آلياً وقد يخطئ. ارجع إلى المرجع المذكور قبل التنفيذ.', 'This answer is machine written and can be wrong. Check the cited reference before acting.'), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            body: Column(
+              children: [
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 820),
+                      child: _turns.isEmpty
+                          ? ListView(
+                              padding: const EdgeInsets.all(20),
+                              children: [
+                                const SizedBox(height: 30),
+                                const Icon(Icons.forum_outlined, size: 44, color: AppColors.textFaint),
+                                const SizedBox(height: 12),
+                                Text(tr('اسأل عن أي آلة أو قطعة أو عطل، أو عن طريقة تركيب قطعة.', 'Ask about any machine, part or fault, or how to fit a part.'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                const SizedBox(height: 6),
+                                Text(tr('الجواب من بيانات المرجع فقط، ولا يخرج شيء من المصنع.', 'Answers come only from this reference and stay on site.'), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                                const SizedBox(height: 16),
+                                Text(tr('مثال: كيف أركّب Crimping head في Coven LA1؟', 'Example: how do I fit the crimping head on Coven LA1?'), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textMuted, fontSize: 13)),
                               ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    if (_sources.isNotEmpty) RefHeading(tr('المراجع', 'References')),
-                    for (final s in _sources)
-                      Card(
-                        key: ValueKey('${s['type']}-${s['id']}-${s['n']}'),
-                        margin: const EdgeInsets.only(bottom: 8),
-                        clipBehavior: Clip.antiAlias,
-                        child: ExpansionTile(
-                          shape: const Border(),
-                          initiallyExpanded: s['n'] == 1,
-                          title: Text(iso('[${s['n']}] ${s['title']}'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          subtitle: Text(iso('${s['label']} · ${s['machine']} · ${s['dept_label']}'), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if ('${s['photo'] ?? ''}'.isNotEmpty) ...[RefPhoto(file: '${s['photo']}', size: 120, dept: '${s['dept']}', fit: BoxFit.contain), const SizedBox(height: 8)],
-                            if ('${s['text'] ?? ''}'.isNotEmpty) SizedBox(width: double.infinity, child: RefText(iso('${s['text']}'))),
-                            const SizedBox(height: 8),
-                            OutlinedButton(onPressed: () => _open(s), child: Text(tr('صفحة الآلة', 'Machine page'))),
-                          ],
-                        ),
-                      ),
-                  ],
+                            )
+                          : ListView(
+                              controller: _scroll,
+                              padding: const EdgeInsets.fromLTRB(14, 14, 14, 20),
+                              children: [for (final t in _turns) _turn(t)],
+                            ),
+                    ),
+                  ),
                 ),
-              ),
+                _composer(),
+              ],
             ),
           ),
         ),

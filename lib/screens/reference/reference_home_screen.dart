@@ -159,9 +159,8 @@ class _ReferenceHomeScreenState extends State<ReferenceHomeScreen> {
                           onPressed: () => _openCatalogs(d),
                         ),
                         if (d.ai)
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(backgroundColor: AppColors.inventory),
-                            icon: const Icon(Icons.auto_awesome, size: 20),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.forum_outlined, size: 20),
                             label: Text(tr('المساعد الذكي', 'Assistant')),
                             onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => ReferenceAssistantScreen(data: d))),
                           ),
