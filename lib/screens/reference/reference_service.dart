@@ -130,7 +130,7 @@ String pickRaw(RefRow r, String field) {
 
 String pick(RefRow r, String field) => iso(pickRaw(r, field));
 
-final _enRun = RegExp(r"[A-Za-z0-9][A-Za-z0-9 .:/+\-_#°%Ω²'=]*[A-Za-z0-9°%Ω²]|[A-Za-z]");
+final _enRun = RegExp(r"[A-Za-z0-9][A-Za-z0-9 .:/+\-_#°%Ω²³'=]*[A-Za-z0-9°%Ω²³]|[A-Za-z]");
 final _kept = RegExp(r'\([^)]*\)|\[[^\]]*\]|«[^»]*»');
 final _listMark = RegExp(r'^(\s*(?:[\d٠-٩]+[.)\-]|[-•*])\s+)');
 
