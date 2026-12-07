@@ -180,13 +180,14 @@ class RefSteps extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lines = text.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final ar = hasArabic(text);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final l in lines)
           Builder(builder: (context) {
             final m = RegExp(r'^\s*(\d+)[.)]\s+(.*)$').firstMatch(l);
-            if (m == null) return Padding(padding: const EdgeInsets.only(bottom: 4), child: RefText(iso(l)));
+            if (m == null) return Padding(padding: const EdgeInsets.only(bottom: 4), child: RefText(iso(parenEn(l, ar: ar))));
             return Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(
@@ -200,7 +201,7 @@ class RefSteps extends StatelessWidget {
                     decoration: BoxDecoration(color: AppColors.maintenance.withValues(alpha: 0.12), shape: BoxShape.circle),
                     child: Text(m.group(1)!, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.maintenance)),
                   ),
-                  Expanded(child: RefText(iso(m.group(2)!))),
+                  Expanded(child: RefText(iso(parenEn(m.group(2)!, ar: ar)))),
                 ],
               ),
             );
@@ -216,7 +217,7 @@ void showRefPart(BuildContext context, RefRow part) {
   String v(String k) => '${part[k] ?? ''}';
   // Steps are read raw: numbering is matched before the text is prepared for mixed directions.
   String raw(String f) => v('${f}_${refLang.value}').isNotEmpty ? v('${f}_${refLang.value}') : v('${f}_${refLang.value == 'ar' ? 'en' : 'ar'}');
-  final use = pick(part, 'use'), fit = raw('fit'), spec = pick(part, 'spec');
+  final use = iso(parenEn(pickRaw(part, 'use'))), fit = raw('fit'), spec = pick(part, 'spec');
   Widget head(String t) => Padding(padding: const EdgeInsets.only(top: 14, bottom: 6), child: Text(t, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)));
   showDialog<void>(
     context: context,
@@ -360,7 +361,7 @@ class RefGuideCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kind = '${guide['kind']}';
-    final body = pick(guide, 'body');
+    final body = pickRaw(guide, 'body');
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       clipBehavior: Clip.antiAlias,
@@ -370,7 +371,7 @@ class RefGuideCard extends StatelessWidget {
         subtitle: Text(kindLabel(kind), style: TextStyle(fontSize: 12, color: kind == 'safety' ? AppColors.warningText : AppColors.textMuted)),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
         expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [RefText(body.split('\n').map((l) => l.startsWith('- ') ? '• ${l.substring(2)}' : l).join('\n'))],
+        children: [RefText(iso(parenEn(body).split('\n').map((l) => l.startsWith('- ') ? '• ${l.substring(2)}' : l).join('\n')))],
       ),
     );
   }

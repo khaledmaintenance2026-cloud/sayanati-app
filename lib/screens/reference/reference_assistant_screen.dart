@@ -180,7 +180,7 @@ class _ReferenceAssistantScreenState extends State<ReferenceAssistantScreen> {
                     Expanded(child: Text(t.state == 'wait' ? tr('سؤال آخر قيد الإجابة، دورك بعده…', 'Another question is being answered, yours is next…') : tr('يقرأ المراجع ويكتب الجواب، قد يستغرق دقيقة…', 'Reading the references and writing, this may take a minute…'), style: const TextStyle(color: AppColors.textMuted))),
                   ])
                 else if (t.text.isNotEmpty)
-                  RefText(iso(t.text.replaceAll('**', '').replaceAll(RegExp(r'^\s*\* ', multiLine: true), '• ')), style: const TextStyle(fontSize: 14.5, height: 1.8)),
+                  RefText(iso(parenEn(t.text.replaceAll('**', '').replaceAll(RegExp(r'^\s*\* ', multiLine: true), '• '))), style: const TextStyle(fontSize: 14.5, height: 1.8)),
                 if (t.text.isNotEmpty && t.state == 'done')
                   Padding(padding: const EdgeInsets.only(top: 8), child: Text(tr('الجواب مكتوب آلياً وقد يخطئ. ارجع إلى المرجع المذكور قبل التنفيذ.', 'This answer is machine written and can be wrong. Check the cited reference before acting.'), style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted))),
                 if (t.sources.isNotEmpty)

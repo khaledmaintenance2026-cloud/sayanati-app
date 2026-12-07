@@ -121,11 +121,36 @@ String iso(String s) {
   return s.split('\n').map((l) => l.replaceAllMapped(_latin, (m) => '\u2066${m[0]}\u2069')).join('\n');
 }
 
-String pick(RefRow r, String field) {
+/// النص باللغة المختارة كما هو، وإن لم يوجد فباللغة الأخرى.
+String pickRaw(RefRow r, String field) {
   final other = refLang.value == 'ar' ? 'en' : 'ar';
   final a = '${r['${field}_${refLang.value}'] ?? ''}';
-  return iso(a.isNotEmpty ? a : '${r['${field}_$other'] ?? ''}');
+  return a.isNotEmpty ? a : '${r['${field}_$other'] ?? ''}';
 }
+
+String pick(RefRow r, String field) => iso(pickRaw(r, field));
+
+final _enRun = RegExp(r"[A-Za-z0-9][A-Za-z0-9 .:/+\-_#°%Ω²'=]*[A-Za-z0-9°%Ω²]|[A-Za-z]");
+final _kept = RegExp(r'\([^)]*\)|\[[^\]]*\]|«[^»]*»');
+final _listMark = RegExp(r'^(\s*(?:[\d٠-٩]+[.)\-]|[-•*])\s+)');
+
+/// في التعليمات العربية يوضع كل مصطلح هندسي إنجليزي بين قوسين: افصل (Main Switch).
+/// ما هو داخل () أو [] أو «» يبقى كما هو، وكذلك أرقام البنود والأرقام وحدها.
+/// يُطبَّق على كل أسطر النص إذا كان النص عربيًا، حتى السطر المكتوب كله بالإنجليزي.
+String parenEn(String text, {bool? ar}) => !(ar ?? hasArabic(text)) ? text : text.split('\n').map((line) {
+      final mark = _listMark.firstMatch(line)?.group(1) ?? '';
+      final body = line.substring(mark.length);
+      final out = StringBuffer(mark);
+      var at = 0;
+      String wrap(String s) => s.replaceAllMapped(_enRun, (m) => RegExp('[A-Za-z]').hasMatch(m[0]!) ? '(${m[0]})' : m[0]!);
+      for (final k in _kept.allMatches(body)) {
+        out.write(wrap(body.substring(at, k.start)));
+        out.write(k[0]);
+        at = k.end;
+      }
+      out.write(wrap(body.substring(at)));
+      return out.toString();
+    }).join('\n');
 
 /// توحيد الحروف العربية للبحث: أ/إ/آ، ة/ه، ى/ي، والتشكيل والأرقام العربية.
 String normalize(String s) => s
