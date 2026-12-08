@@ -83,6 +83,18 @@ flutter:
   assets:
     - assets/images/
 
+  # خط الواجهة IBM Plex Sans Arabic (رخصة SIL OFL — assets/fonts/OFL.txt). كان
+  # مكتوبًا في app_theme.dart بدون ملفات، فكان يظهر خط الجوال بدلًا منه (2026-12-08).
+  fonts:
+    - family: IBMPlexSansArabic
+      fonts:
+        - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/IBMPlexSansArabic-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/IBMPlexSansArabic-Bold.ttf
+          weight: 700
+
 # إعداد flutter_launcher_icons — يُستخدم فقط أثناء البناء (لا يغيّر شيئًا في
 # التطبيق نفسه وقت التشغيل)، لتوليد كل أحجام أيقونة أندرويد المطلوبة من صورة
 # واحدة مربعة عالية الدقة.

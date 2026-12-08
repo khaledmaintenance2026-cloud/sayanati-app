@@ -19,7 +19,9 @@ class AppColors {
   static const Color border = Color(0xFFE3E6EB);
   static const Color textPrimary = Color(0xFF1A2129);
   static const Color textSecondary = Color(0xFF5C6673);
-  static const Color textMuted = Color(0xFF8892A0);
+  // أغمق من السابق (0xFF8892A0، تباين ٣٫١ فقط) حتى يُقرأ النص الثانوي بوضوح:
+  // تباين ٥:١ على الأبيض و٤٫٦:١ على الخلفية (المطلوب ٤٫٥) — مراجعة التصميم 2026-12-08.
+  static const Color textMuted = Color(0xFF68707C);
   static const Color textFaint = Color(0xFFB4BAC2);
   static const Color divider = Color(0xFFEDEFF2);
 

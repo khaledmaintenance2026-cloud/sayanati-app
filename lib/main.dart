@@ -315,7 +315,7 @@ class _RootNavState extends State<RootNav> {
         onTap: (i) => setState(() => _index = i),
         type: BottomNavigationBarType.fixed,
         selectedItemColor: AppColors.maintenance,
-        unselectedItemColor: AppColors.textFaint,
+        unselectedItemColor: AppColors.textMuted,
         // الحد الأقصى ٥ تبويبات (الرئيسية + ٤ أقسام) فتظهر كل الأسماء دائمًا.
         showUnselectedLabels: true,
         items: keys.map((k) => items[k]!).toList(),
