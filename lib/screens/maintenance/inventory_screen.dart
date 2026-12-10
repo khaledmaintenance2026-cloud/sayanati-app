@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/custody.dart';
 import '../../models/inventory.dart';
@@ -1230,7 +1231,31 @@ class _InventorySectionState extends State<InventorySection> {
 /// "طلب قطعة لهذا البلاغ" مع تمرير [preselectedWorkOrder]، بلا حاجة
 /// للانتقال لتبويب "المخزون" المستقل أولًا — الفني يطلب القطعة من داخل
 /// شاشة البلاغ مباشرة والطلب يصل مربوطًا بنفس البلاغ تلقائيًا.
+/// طلب المالك 2026-12-10: زر «طلب قطعة» في كل مكان يفتح صفحة «طلب قطع غيار» في
+/// مرجع الصيانة (الخط ← الماكينة ← قطعها من الكتالوج ← رسالة واتساب، ويصل الطلب
+/// لمستودع صيانتي من هناك) بدل النموذج القديم. النموذج القديم باقٍ كما هو باسم
+/// [openPartRequestSheetInApp] لو احتجنا الرجوع إليه.
+const String kReferencePartsRequestUrl = 'https://ref.almas2.com/#/orders';
+
 Future<void> openPartRequestSheet(
+  BuildContext context, {
+  InventoryItem? preselected,
+  MaintenanceReport? preselectedWorkOrder,
+}) async {
+  final ok = await launchUrl(
+    Uri.parse(kReferencePartsRequestUrl),
+    mode: LaunchMode.externalApplication,
+    webOnlyWindowName: '_blank',
+  );
+  if (!ok && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('تعذّر فتح صفحة طلب القطع: ref.almas2.com/#/orders')),
+    );
+  }
+}
+
+/// النموذج القديم لطلب قطعة داخل التطبيق (غير مستعمل حاليًا — راجع [openPartRequestSheet]).
+Future<void> openPartRequestSheetInApp(
   BuildContext context, {
   InventoryItem? preselected,
   MaintenanceReport? preselectedWorkOrder,
