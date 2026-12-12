@@ -16,6 +16,8 @@ class InventoryItem {
   final String? supplierName;
   final String? siteId;
   final String? siteName;
+  /// مسار صورة الصنف على السيرفر (مثل /uploads/inventory/xxx.jpg) — اجمعه مع kApiOrigin.
+  final String? imagePath;
 
   const InventoryItem({
     required this.id,
@@ -29,6 +31,7 @@ class InventoryItem {
     this.supplierName,
     this.siteId,
     this.siteName,
+    this.imagePath,
   });
 
   /// منخفض — الكمية المتوفرة عند أو تحت الحد الأدنى المحدَّد (لو حُدِّد أصلًا).
@@ -46,6 +49,7 @@ class InventoryItem {
         supplierName: d['supplier_name'] as String?,
         siteId: d['site_id']?.toString(),
         siteName: d['site_name'] as String?,
+        imagePath: d['image_path'] as String?,
       );
 }
 

@@ -292,6 +292,10 @@ class _InventorySectionState extends State<InventorySection> {
             ),
             child: Row(
               children: [
+                if (item.imagePath != null && item.imagePath!.isNotEmpty) ...[
+                  _InventoryItemThumb(url: '$kApiOrigin${item.imagePath}'),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -400,6 +404,27 @@ class _InventorySectionState extends State<InventorySection> {
     String? siteId = existing?.siteId;
     bool submitting = false;
     String? error;
+    // صورة الصنف: صورة جديدة مختارة (bytes + data URL) أو حذف الصورة الحالية.
+    Uint8List? photoBytes;
+    String? photoDataUrl;
+    bool removePhoto = false;
+
+    Future<void> pickItemPhoto(void Function(void Function()) setSheetState, ImageSource source) async {
+      try {
+        final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 85);
+        if (picked == null) return;
+        final bytes = await picked.readAsBytes();
+        final lower = picked.name.toLowerCase();
+        final ext = lower.endsWith('.png') ? 'png' : (lower.endsWith('.webp') ? 'webp' : 'jpeg');
+        setSheetState(() {
+          photoBytes = bytes;
+          photoDataUrl = 'data:image/$ext;base64,${base64Encode(bytes)}';
+          removePhoto = false;
+        });
+      } catch (e) {
+        setSheetState(() => error = 'تعذّر اختيار الصورة: $e');
+      }
+    }
 
     await showModalBottomSheet(
       context: context,
@@ -418,6 +443,61 @@ class _InventorySectionState extends State<InventorySection> {
                 children: [
                   Text(existing == null ? 'إضافة صنف جديد' : 'تعديل الصنف', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 16),
+                  const Align(alignment: Alignment.centerRight, child: Text('صورة الصنف (اختياري)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                  const SizedBox(height: 6),
+                  Builder(builder: (_) {
+                    final hasOld = !removePhoto && photoBytes == null && existing?.imagePath != null && existing!.imagePath!.isNotEmpty;
+                    final Widget preview = photoBytes != null
+                        ? Image.memory(photoBytes!, fit: BoxFit.cover)
+                        : hasOld
+                            ? Image.network('$kApiOrigin${existing!.imagePath}', fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: AppColors.textMuted))
+                            : const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.add_a_photo_outlined, color: AppColors.inventory, size: 30),
+                                  SizedBox(height: 6),
+                                  Text('أضف صورة', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                                ],
+                              );
+                    final hasPhoto = photoBytes != null || hasOld;
+                    return Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(width: 96, height: 96, color: AppColors.surface, child: preview),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                                label: const Text('التقاط بالكاميرا'),
+                                onPressed: () => pickItemPhoto(setSheetState, ImageSource.camera),
+                              ),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.photo_library_outlined, size: 18),
+                                label: const Text('من المعرض'),
+                                onPressed: () => pickItemPhoto(setSheetState, ImageSource.gallery),
+                              ),
+                              if (hasPhoto)
+                                TextButton.icon(
+                                  icon: const Icon(Icons.delete_outline, size: 18, color: Color(0xFFB3261E)),
+                                  label: const Text('حذف الصورة', style: TextStyle(color: Color(0xFFB3261E))),
+                                  onPressed: () => setSheetState(() {
+                                    photoBytes = null;
+                                    photoDataUrl = null;
+                                    removePhoto = existing?.imagePath != null;
+                                  }),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  }),
+                  const SizedBox(height: 12),
                   const Align(alignment: Alignment.centerRight, child: Text('اسم الصنف', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                   const SizedBox(height: 6),
                   TextField(controller: nameCtrl, decoration: _fieldDecoration(hint: 'مثال: سير ناقل ٥ سم'), onChanged: (_) => setSheetState(() {})),
@@ -537,6 +617,7 @@ class _InventorySectionState extends State<InventorySection> {
                                         notes: notes,
                                         supplierId: supplierId,
                                         siteId: siteId,
+                                        imageDataUrl: photoDataUrl,
                                       );
                                     } else {
                                       await appState.updateInventoryItem(
@@ -549,6 +630,8 @@ class _InventorySectionState extends State<InventorySection> {
                                         notes: notes,
                                         supplierId: supplierId,
                                         siteId: siteId,
+                                        imageDataUrl: photoDataUrl,
+                                        removeImage: removePhoto,
                                       );
                                     }
                                     if (ctx.mounted) Navigator.of(ctx).pop();
@@ -1609,6 +1692,38 @@ class _PartRequestCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+
+/// صورة مصغّرة لصنف المخزون (تُفتح بملء الشاشة عند الضغط).
+class _InventoryItemThumb extends StatelessWidget {
+  final String url;
+  const _InventoryItemThumb({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(fullscreenDialog: true, builder: (_) => FullScreenPhotoViewer(url: url)),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          width: 64,
+          height: 64,
+          color: AppColors.border,
+          child: Image.network(
+            url,
+            width: 64,
+            height: 64,
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined, color: AppColors.textMuted),
+          ),
+        ),
       ),
     );
   }

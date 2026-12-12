@@ -614,8 +614,10 @@ class AppState extends ChangeNotifier {
     String? notes,
     String? supplierId,
     String? siteId,
+    String? imageDataUrl,
   }) async {
     final data = await _api.post('/inventory/items', {
+      if (imageDataUrl != null) 'image': imageDataUrl,
       'name': name,
       'category': category,
       'unit': unit,
@@ -640,8 +642,12 @@ class AppState extends ChangeNotifier {
     String? notes,
     String? supplierId,
     String? siteId,
+    String? imageDataUrl,
+    bool removeImage = false,
   }) async {
     final data = await _api.patch('/inventory/items/$id', {
+      if (imageDataUrl != null) 'image': imageDataUrl,
+      if (removeImage) 'removeImage': true,
       'name': name,
       'category': category,
       'unit': unit,
