@@ -57,6 +57,8 @@ class PurchaseRequest {
   final bool overdue;
   final String createdBy;
   final DateTime createdAt;
+  final DateTime? orderedAt;
+  final DateTime? arrivedAt;
   final DateTime? verifiedAt;
 
   PurchaseRequest({
@@ -85,8 +87,26 @@ class PurchaseRequest {
     required this.overdue,
     required this.createdBy,
     required this.createdAt,
+    required this.orderedAt,
+    required this.arrivedAt,
     required this.verifiedAt,
   });
+
+  /// متى دخل الكرت عموده الحالي.
+  DateTime get enteredColumnAt {
+    if (status == 'ordered') return orderedAt ?? createdAt;
+    if (status == 'arrived') return arrivedAt ?? orderedAt ?? createdAt;
+    if (status == 'verified') return verifiedAt ?? createdAt;
+    return createdAt;
+  }
+
+  /// أيام بقاء الكرت في عموده الحالي.
+  int get daysInColumn => DateTime.now().difference(enteredColumnAt).inDays;
+
+  /// طلب خالد 2026-12-13: المهمة التي تتأخر أكثر من ٣ أيام في نفس العمود تتحوّل للأحمر
+  /// (ما عدا «تم التحقق» لأنه نهاية الدورة).
+  static const int delayDays = 3;
+  bool get isDelayed => status != 'verified' && daysInColumn > delayDays;
 
   bool get isUrgent => priority == 'urgent';
 
@@ -119,6 +139,8 @@ class PurchaseRequest {
         overdue: d['overdue'] == true,
         createdBy: _s(d['created_by_name']) ?? _s(d['created_by']) ?? '',
         createdAt: _dt(d['created_at']) ?? DateTime.now(),
+        orderedAt: _dt(d['ordered_at']),
+        arrivedAt: _dt(d['arrived_at']),
         verifiedAt: _dt(d['verified_at']),
       );
 }

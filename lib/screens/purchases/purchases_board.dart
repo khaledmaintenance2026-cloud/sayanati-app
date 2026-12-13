@@ -14,6 +14,10 @@ import 'purchases_strings.dart';
 /// لون قسم المشتريات (برتقالي محروق، متمايز عن كحلي الصيانة وبنفسجي المخزون).
 const Color kPurchasesColor = Color(0xFFB5541C);
 
+/// لون الكرت المتأخر (أكثر من ٣ أيام في نفس العمود).
+const Color kDelayedRed = Color(0xFFC62828);
+const Color kDelayedBg = Color(0xFFFDECEC);
+
 Color statusColor(String status) {
   switch (status) {
     case 'ordered':
@@ -448,8 +452,10 @@ class PurchaseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final thumb = card.photoUrls.isNotEmpty ? card.photoUrls.first : null;
+    // متأخر أكثر من ٣ أيام في نفس العمود: الكرت كله أحمر (طلب 2026-12-13).
+    final delayed = card.isDelayed;
     return Material(
-      color: AppColors.surface,
+      color: delayed ? kDelayedBg : AppColors.surface,
       elevation: elevated ? 6 : 0,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -459,7 +465,10 @@ class PurchaseCard extends StatelessWidget {
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: card.isUrgent ? const Color(0xFFE5A3A3) : AppColors.border),
+            border: Border.all(
+              color: delayed ? kDelayedRed : (card.isUrgent ? const Color(0xFFE5A3A3) : AppColors.border),
+              width: delayed ? 1.6 : 1,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -500,6 +509,7 @@ class PurchaseCard extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
+                  if (delayed) _Tag(text: delayedLabel(card.daysInColumn), color: kDelayedRed, icon: Icons.schedule),
                   _Tag(text: '${pQty(card.quantity)} ${card.unit}', color: AppColors.textSecondary),
                   if (card.isUrgent) _Tag(text: tr('urgent'), color: const Color(0xFFC62828)),
                   if (card.status == 'verified' && card.result != null)

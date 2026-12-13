@@ -66,7 +66,8 @@ const Map<String, List<String>> _t = {
   'rejected': ['مرفوضة', 'Rejected'],
   'urgent': ['عاجل', 'Urgent'],
   'normal': ['عادي', 'Normal'],
-  'overdue': ['متأخر', 'Overdue'],
+  'overdue': ['تجاوز موعد الوصول', 'Past expected date'],
+  'delayed_days': ['متأخر {n} أيام', 'Delayed {n} days'],
   'empty_column': ['لا توجد طلبات', 'No requests'],
   'new_purchase': ['مهمة مشتريات', 'Purchase task'],
   'new_maintenance_task': ['مهمة صيانة', 'Maintenance task'],
@@ -143,3 +144,5 @@ String tr(String key) {
 }
 
 String statusLabel(String status) => tr('col_$status');
+
+String delayedLabel(int days) => tr('delayed_days').replaceAll('{n}', pNum(days));

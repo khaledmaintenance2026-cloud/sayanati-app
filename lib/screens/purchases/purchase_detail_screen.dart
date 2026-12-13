@@ -170,6 +170,7 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
             if (p.result != null) _pill(tr(p.result!), p.result == 'passed' ? AppColors.successText : const Color(0xFFC62828)),
             if (p.isUrgent) _pill(tr('urgent'), const Color(0xFFC62828)),
             if (p.overdue) _pill(tr('overdue'), const Color(0xFFB45309)),
+            if (p.isDelayed) _pill(delayedLabel(p.daysInColumn), const Color(0xFFC62828)),
           ],
         ),
       ],
