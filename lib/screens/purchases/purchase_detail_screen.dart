@@ -1,0 +1,311 @@
+import 'package:flutter/material.dart';
+
+import '../../services/api_client.dart';
+import '../../theme/app_theme.dart';
+import '../../widgets/common.dart' show PhotoThumbnailButton;
+import 'purchase_form_screen.dart';
+import 'purchase_move_dialogs.dart';
+import 'purchases_board.dart' show statusColor, kPurchasesColor;
+import 'purchases_service.dart';
+import 'purchases_strings.dart';
+
+/// تفاصيل طلب المشتريات: الصور، البيانات، أزرار النقل، والسجل الزمني لكل نقلة.
+/// تُفتح من كرت اللوحة ومن إشعارات المشتريات (refId = رقم الطلب).
+class PurchaseDetailScreen extends StatefulWidget {
+  final String id;
+  final PurchaseRequest? initial;
+  const PurchaseDetailScreen({super.key, required this.id, this.initial});
+
+  @override
+  State<PurchaseDetailScreen> createState() => _PurchaseDetailScreenState();
+}
+
+class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
+  final _service = PurchasesService.instance;
+  PurchaseRequest? _p;
+  List<PurchaseEvent> _events = const [];
+  PurchasesMeta? _meta;
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _p = widget.initial;
+    PurchasesLang.load();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final results = await Future.wait([_service.fetchOne(widget.id), _service.fetchMeta()]);
+      if (!mounted) return;
+      final one = results[0] as (PurchaseRequest, List<PurchaseEvent>);
+      setState(() {
+        _p = one.$1;
+        _events = one.$2;
+        _meta = results[1] as PurchasesMeta;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  void _say(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+
+  Future<void> _move(String to) async {
+    final p = _p;
+    final meta = _meta;
+    if (p == null || meta == null) return;
+    final body = await collectMoveDetails(context, card: p, to: to, meta: meta);
+    if (body == null) return;
+    body['status'] = to;
+    body['from_status'] = p.status;
+    setState(() => _busy = true);
+    try {
+      await _service.move(p.id, body);
+      await _load();
+    } on ApiException catch (e) {
+      _say(e.statusCode == 409 ? tr('conflict') : e.message);
+      if (e.statusCode == 409) await _load();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    final p = _p;
+    if (p == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: PurchasesLang.direction,
+        child: AlertDialog(
+          content: Text(tr('delete_confirm')),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('cancel'))),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(tr('delete'), style: const TextStyle(color: Color(0xFFC62828)))),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _service.remove(p.id);
+      if (mounted) Navigator.of(context).pop(true);
+    } on ApiException catch (e) {
+      _say(e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<String>(
+      valueListenable: PurchasesLang.code,
+      builder: (context, _, __) => Directionality(textDirection: PurchasesLang.direction, child: _scaffold()),
+    );
+  }
+
+  Widget _scaffold() {
+    final p = _p;
+    final meta = _meta;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(tr('details'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        actions: [
+          IconButton(onPressed: PurchasesLang.toggle, tooltip: tr('language'), icon: const Icon(Icons.translate)),
+          if (p != null && meta?.canManage == true) ...[
+            IconButton(
+              tooltip: tr('edit'),
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () async {
+                final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => PurchaseFormScreen(existing: p)));
+                if (saved == true) _load();
+              },
+            ),
+            IconButton(tooltip: tr('delete'), icon: const Icon(Icons.delete_outline), onPressed: _delete),
+          ],
+        ],
+      ),
+      body: p == null
+          ? Center(child: _error != null ? Text(_error!, style: const TextStyle(color: AppColors.textMuted)) : const CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                children: [
+                  _header(p),
+                  const SizedBox(height: 14),
+                  if (p.photoUrls.isNotEmpty) ...[
+                    for (final url in p.photoUrls) Padding(padding: const EdgeInsets.only(bottom: 8), child: PhotoThumbnailButton(url: url, height: 180)),
+                    const SizedBox(height: 6),
+                  ],
+                  _infoCard(p),
+                  const SizedBox(height: 14),
+                  if (meta != null && meta.canMove) _actions(p, meta),
+                  const SizedBox(height: 18),
+                  Text(tr('history'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  for (final e in _events) _eventTile(e),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _header(PurchaseRequest p) {
+    final color = statusColor(p.status);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(p.title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            _pill('#${pNum(p.id)}', AppColors.textSecondary),
+            _pill(statusLabel(p.status), color),
+            if (p.result != null) _pill(tr(p.result!), p.result == 'passed' ? AppColors.successText : const Color(0xFFC62828)),
+            if (p.isUrgent) _pill(tr('urgent'), const Color(0xFFC62828)),
+            if (p.overdue) _pill(tr('overdue'), const Color(0xFFB45309)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _pill(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: color.withOpacity(0.10), borderRadius: BorderRadius.circular(8)),
+        child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+      );
+
+  Widget _infoCard(PurchaseRequest p) {
+    final rows = <(String, String)>[
+      (tr('description'), p.description),
+      (tr('quantity'), '${pQty(p.quantity)} ${p.unit}'),
+      if (p.equipmentName != null) (tr('equipment'), p.equipmentName!),
+      if (p.workOrderId != null) (tr('work_order'), '#${pNum(p.workOrderId!)}${p.workOrderDescription != null ? ' — ${p.workOrderDescription}' : ''}'),
+      if (p.inventoryItemName != null) (tr('inventory_item'), p.inventoryItemName!),
+      if (p.supplierName != null) (tr('supplier'), p.supplierName!),
+      if (p.poNumber != null) (tr('po_number'), p.poNumber!),
+      if (p.expectedArrival != null) (tr('expected_arrival'), pDate(p.expectedArrival!)),
+      if (p.cost != null) (tr('cost'), pMoney(p.cost!)),
+      if (p.neededBy != null) (tr('needed_by'), pDate(p.neededBy!)),
+      if (p.resultNotes != null) (tr('result_notes'), p.resultNotes!),
+      (tr('requested_by'), '${p.createdBy} — ${pDateTime(p.createdAt)}'),
+    ];
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
+      child: Column(
+        children: [
+          for (final r in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 120, child: Text(r.$1, style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted))),
+                  Expanded(child: Text(r.$2, style: const TextStyle(fontSize: 13.5, color: AppColors.textPrimary))),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _actions(PurchaseRequest p, PurchasesMeta meta) {
+    final idx = kPurchaseStatuses.indexOf(p.status);
+    final buttons = <Widget>[];
+    if (idx < kPurchaseStatuses.length - 1) {
+      final next = kPurchaseStatuses[idx + 1];
+      buttons.add(FilledButton.icon(
+        onPressed: _busy ? null : () => _move(next),
+        style: FilledButton.styleFrom(backgroundColor: statusColor(next) == AppColors.textSecondary ? kPurchasesColor : statusColor(next)),
+        icon: const Icon(Icons.arrow_forward, size: 18),
+        label: Text(statusLabel(next)),
+      ));
+    }
+    if (p.status == 'verified' && p.result == 'rejected' && meta.canManage) {
+      buttons.add(OutlinedButton.icon(onPressed: _busy ? null : () => _move('requested'), icon: const Icon(Icons.replay, size: 18), label: Text(tr('reopen'))));
+    }
+    buttons.add(OutlinedButton.icon(
+      onPressed: _busy ? null : () => _moveMenu(p, meta),
+      icon: const Icon(Icons.swap_horiz, size: 18),
+      label: Text(tr('move_to')),
+    ));
+    return Wrap(spacing: 10, runSpacing: 8, children: buttons);
+  }
+
+  Future<void> _moveMenu(PurchaseRequest p, PurchasesMeta meta) async {
+    final from = kPurchaseStatuses.indexOf(p.status);
+    final to = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: PurchasesLang.direction,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final s in kPurchaseStatuses)
+                if (s != p.status && (kPurchaseStatuses.indexOf(s) > from || meta.canManage))
+                  ListTile(
+                    leading: Icon(Icons.circle, size: 12, color: statusColor(s)),
+                    title: Text(statusLabel(s)),
+                    onTap: () => Navigator.of(ctx).pop(s),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (to != null) await _move(to);
+  }
+
+  Widget _eventTile(PurchaseEvent e) {
+    String what;
+    switch (e.action) {
+      case 'created':
+        what = '${tr('ev_created')} — ${statusLabel(e.toStatus ?? 'requested')}';
+        break;
+      case 'moved':
+      case 'moved_back':
+      case 'reopened':
+        what = '${tr('ev_${e.action}')}: ${statusLabel(e.fromStatus ?? '')} ← ${statusLabel(e.toStatus ?? '')}';
+        if (PurchasesLang.isEn) what = '${tr('ev_${e.action}')}: ${statusLabel(e.fromStatus ?? '')} → ${statusLabel(e.toStatus ?? '')}';
+        if (e.result != null) what += ' (${tr(e.result!)})';
+        break;
+      default:
+        what = tr('ev_${e.action}');
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            margin: const EdgeInsets.only(top: 5),
+            width: 9,
+            height: 9,
+            decoration: BoxDecoration(color: statusColor(e.toStatus ?? ''), shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(what, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                if (e.note != null) Text(e.note!, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                Text('${e.byName} — ${pDateTime(e.at)}', style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

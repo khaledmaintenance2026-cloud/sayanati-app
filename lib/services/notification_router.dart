@@ -10,6 +10,7 @@ import '../screens/maintenance/maintenance_assign_screen.dart';
 import '../screens/maintenance/maintenance_report_print_screen.dart';
 import '../screens/maintenance/maintenance_task_close_screen.dart';
 import '../screens/maintenance/work_order_notes_sheet.dart';
+import '../screens/purchases/purchase_detail_screen.dart';
 import '../screens/safety/injury_report_detail_screen.dart';
 import '../screens/safety/safety_approval_screen.dart';
 import '../screens/safety/safety_permit_print_screen.dart';
@@ -53,8 +54,12 @@ bool notificationHasTarget(String? eventType) {
       eventType == 'injury_report_created' ||
       _workOrderEvents.contains(eventType) ||
       _permitEvents.contains(eventType) ||
-      _inventoryEvents.contains(eventType);
+      _inventoryEvents.contains(eventType) ||
+      _purchaseEvents.contains(eventType);
 }
+
+// إشعارات قسم المشتريات (السيرفر: services/purchaseNotifications.js) — refId = رقم الطلب.
+const Set<String> _purchaseEvents = {'purchase_created', 'purchase_moved'};
 
 /// يفتح الشاشة المناسبة لإشعار ضغط عليه المستخدم:
 ///  - أوامر العمل: شاشة التعيين / الإنجاز / التقرير حسب حالة أمر العمل (نفس ما
@@ -121,6 +126,11 @@ Future<void> openNotificationTarget(BuildContext context, AppNotification n) asy
 
   if (_permitEvents.contains(type)) {
     await _openPermit(navigator, state, refId, say);
+    return;
+  }
+
+  if (_purchaseEvents.contains(type)) {
+    navigator.push(MaterialPageRoute(builder: (_) => PurchaseDetailScreen(id: refId)));
     return;
   }
 
