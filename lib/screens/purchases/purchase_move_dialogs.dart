@@ -1,0 +1,315 @@
+import 'package:flutter/material.dart';
+
+import '../../theme/app_theme.dart';
+import 'purchases_service.dart';
+import 'purchases_strings.dart';
+
+/// يجمع ما يحتاجه السيرفر قبل نقل الكرت إلى [to] (راجع PATCH /api/purchases/:id/move):
+///  - الرجوع لعمود سابق: سبب إلزامي.
+///  - «تم طلب القطعة في ورشة التصنيع» (أو بعده بلا مورّد): المورّد، ورقم أمر الشراء،
+///    وتاريخ الوصول المتوقع، والتكلفة.
+///  - «تم التحقق»: نجحت / مرفوضة + ملاحظة، وخيار إضافة الكمية للمخزون.
+/// يرجع null لو ألغى المستخدم، وإلا جسم الطلب (بدون status).
+Future<Map<String, dynamic>?> collectMoveDetails(
+  BuildContext context, {
+  required PurchaseRequest card,
+  required String to,
+  required PurchasesMeta meta,
+}) async {
+  final body = <String, dynamic>{};
+  final fromIdx = kPurchaseStatuses.indexOf(card.status);
+  final toIdx = kPurchaseStatuses.indexOf(to);
+  if (toIdx == fromIdx) return body; // ترتيب داخل نفس العمود
+
+  if (toIdx < fromIdx) {
+    final reason = await _askText(context, title: to == 'requested' && card.status == 'verified' ? tr('reopen') : tr('reason_back'), label: tr('reason_back'));
+    if (reason == null || !context.mounted) return null;
+    body['note'] = reason;
+    return body;
+  }
+
+  final needsSupplierStep = to == 'ordered' || (toIdx > kPurchaseStatuses.indexOf('ordered') && card.supplierId == null);
+  if (needsSupplierStep) {
+    final order = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _OrderDialog(card: card, meta: meta),
+    );
+    if (order == null || !context.mounted) return null;
+    body.addAll(order);
+  }
+
+  if (to == 'verified') {
+    final verify = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (_) => _VerifyDialog(card: card),
+    );
+    if (verify == null) return null;
+    body.addAll(verify);
+  }
+  return body;
+}
+
+Future<String?> _askText(BuildContext context, {required String title, required String label}) {
+  final ctrl = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => Directionality(
+      textDirection: PurchasesLang.direction,
+      child: StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(title),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            maxLines: 3,
+            onChanged: (_) => setLocal(() {}),
+            decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: Text(tr('cancel'))),
+            FilledButton(
+              onPressed: ctrl.text.trim().isEmpty ? null : () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: Text(tr('confirm')),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+String _isoDay(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+class _OrderDialog extends StatefulWidget {
+  final PurchaseRequest card;
+  final PurchasesMeta meta;
+  const _OrderDialog({required this.card, required this.meta});
+
+  @override
+  State<_OrderDialog> createState() => _OrderDialogState();
+}
+
+class _OrderDialogState extends State<_OrderDialog> {
+  String? _supplierId;
+  bool _newSupplier = false;
+  final _supplierName = TextEditingController();
+  late final TextEditingController _po;
+  late final TextEditingController _cost;
+  DateTime? _expected;
+
+  @override
+  void initState() {
+    super.initState();
+    _supplierId = widget.card.supplierId;
+    _newSupplier = widget.meta.suppliers.isEmpty;
+    _po = TextEditingController(text: widget.card.poNumber ?? '');
+    _cost = TextEditingController(text: widget.card.cost?.toString() ?? '');
+    _expected = widget.card.expectedArrival;
+  }
+
+  @override
+  void dispose() {
+    _supplierName.dispose();
+    _po.dispose();
+    _cost.dispose();
+    super.dispose();
+  }
+
+  bool get _valid => _newSupplier ? _supplierName.text.trim().isNotEmpty : _supplierId != null;
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: PurchasesLang.direction,
+      child: AlertDialog(
+        title: Text(tr('order_title')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(widget.card.title, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              if (!_newSupplier)
+                DropdownButtonFormField<String>(
+                  value: widget.meta.suppliers.any((s) => s.id == _supplierId) ? _supplierId : null,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: tr('supplier'), border: const OutlineInputBorder()),
+                  items: [
+                    for (final s in widget.meta.suppliers) DropdownMenuItem(value: s.id, child: Text(s.label, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() => _supplierId = v),
+                )
+              else
+                TextField(
+                  controller: _supplierName,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(labelText: tr('supplier_name'), border: const OutlineInputBorder()),
+                ),
+              if (widget.meta.suppliers.isNotEmpty)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _newSupplier = !_newSupplier),
+                    icon: Icon(_newSupplier ? Icons.list : Icons.add, size: 18),
+                    label: Text(_newSupplier ? tr('supplier') : tr('new_supplier')),
+                  ),
+                ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _po,
+                decoration: InputDecoration(labelText: '${tr('po_number')} (${tr('optional')})', border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _cost,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: '${tr('cost')} (${tr('optional')})', border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.event_outlined, size: 18),
+                label: Text(_expected == null ? '${tr('expected_arrival')} (${tr('optional')})' : '${tr('expected_arrival')}: ${pDate(_expected!)}'),
+                onPressed: () async {
+                  final now = DateTime.now();
+                  final d = await showDatePicker(
+                    context: context,
+                    initialDate: _expected ?? now.add(const Duration(days: 7)),
+                    firstDate: now.subtract(const Duration(days: 365)),
+                    lastDate: now.add(const Duration(days: 365 * 2)),
+                  );
+                  if (d != null) setState(() => _expected = d);
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('cancel'))),
+          FilledButton(
+            onPressed: !_valid
+                ? null
+                : () {
+                    final out = <String, dynamic>{};
+                    if (_newSupplier) {
+                      out['supplier_name'] = _supplierName.text.trim();
+                    } else {
+                      out['supplier_id'] = _supplierId;
+                    }
+                    out['po_number'] = _po.text.trim();
+                    final cost = double.tryParse(_cost.text.trim().replaceAll(',', '.'));
+                    if (_cost.text.trim().isNotEmpty && cost != null) out['cost'] = cost;
+                    if (_expected != null) out['expected_arrival'] = _isoDay(_expected!);
+                    Navigator.of(context).pop(out);
+                  },
+            child: Text(tr('confirm')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VerifyDialog extends StatefulWidget {
+  final PurchaseRequest card;
+  const _VerifyDialog({required this.card});
+
+  @override
+  State<_VerifyDialog> createState() => _VerifyDialogState();
+}
+
+class _VerifyDialogState extends State<_VerifyDialog> {
+  String? _result;
+  final _notes = TextEditingController();
+  bool _addToInventory = false;
+
+  @override
+  void dispose() {
+    _notes.dispose();
+    super.dispose();
+  }
+
+  bool get _canAddToInventory =>
+      _result == 'passed' &&
+      widget.card.inventoryItemId != null &&
+      !widget.card.addedToInventory &&
+      widget.card.quantity == widget.card.quantity.roundToDouble();
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: PurchasesLang.direction,
+      child: AlertDialog(
+        title: Text(tr('verify_title')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(tr('verify_question')),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: _choice('passed', AppColors.successText, Icons.check_circle_outline)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _choice('rejected', const Color(0xFFC62828), Icons.cancel_outlined)),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _notes,
+                maxLines: 2,
+                decoration: InputDecoration(labelText: '${tr('result_notes')} (${tr('optional')})', border: const OutlineInputBorder()),
+              ),
+              if (_canAddToInventory)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _addToInventory,
+                  onChanged: (v) => setState(() => _addToInventory = v == true),
+                  title: Text(tr('add_to_inventory')),
+                  subtitle: Text('${widget.card.inventoryItemName ?? ''} +${pQty(widget.card.quantity)}'),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('cancel'))),
+          FilledButton(
+            onPressed: _result == null
+                ? null
+                : () => Navigator.of(context).pop(<String, dynamic>{
+                      'result': _result,
+                      'result_notes': _notes.text.trim(),
+                      if (_canAddToInventory && _addToInventory) 'add_to_inventory': true,
+                    }),
+            child: Text(tr('confirm')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _choice(String value, Color color, IconData icon) {
+    final selected = _result == value;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => setState(() => _result = value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          color: selected ? color.withOpacity(0.12) : AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: selected ? color : AppColors.border, width: selected ? 2 : 1),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: color),
+            const SizedBox(height: 4),
+            Text(tr(value), style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -15,6 +15,8 @@ import 'maintenance_completed_screen.dart';
 import 'maintenance_edit_screen.dart';
 import 'maintenance_analysis_screen.dart';
 import '../home/section_tools.dart';
+import '../purchases/purchases_board.dart';
+import '../purchases/purchases_service.dart';
 import 'maintenance_new_report_screen.dart';
 import 'maintenance_report_print_screen.dart';
 import 'maintenance_reports_screen.dart';
@@ -40,7 +42,12 @@ import 'work_order_notes_sheet.dart';
 /// المطفي لون قسم الإنتاج) ومكتوب عليها "بلاغ إنتاج" للتفريق البصري الفوري
 /// عن بطاقة أمر عمل فعلي (MaintenanceReportCard)، مع بقاء زر "تحويل" مباشرة
 /// على البطاقة نفسها لمن يريد تحويلها فعليًا لأمر عمل.
-enum _DashTab { emergency, preventive, tasks }
+///
+/// أُضيف تبويب رابع "المشتريات" (طلب 2026-12-13): لوحة أعمدة (Kanban) لطلبات شراء
+/// القطع من المورّد، بالسحب والإفلات — راجع lib/screens/purchases/. يظهر لمن يسمح له
+/// السيرفر (GET /api/purchases/meta)، وزر "+" في تبويب "المهام العامة" صار يخيّر
+/// مسؤول الصيانة بين "مهمة صيانة" و"مهمة مشتريات".
+enum _DashTab { emergency, preventive, tasks, purchases }
 
 class MaintenanceDashboardScreen extends StatefulWidget {
   const MaintenanceDashboardScreen({super.key});
@@ -51,11 +58,25 @@ class MaintenanceDashboardScreen extends StatefulWidget {
 
 class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen> {
   _DashTab _tab = _DashTab.emergency;
+
+  void _onPurchasesAccess() {
+    if (!mounted) return;
+    setState(() {
+      if (_tab == _DashTab.purchases && PurchasesService.instance.access.value == null) _tab = _DashTab.emergency;
+    });
+  }
+
+  @override
+  void dispose() {
+    PurchasesService.instance.access.removeListener(_onPurchasesAccess);
+    super.dispose();
+  }
   final Set<String> _convertingIncidentIds = {};
 
   @override
   void initState() {
     super.initState();
+    PurchasesService.instance.access.addListener(_onPurchasesAccess);
     // بلاغات الإنتاج المعلّقة وملخص الأرقام السريع (أكثر عطل تكرارًا/أعلى
     // فني أداءً) لم يكونا يُحمَّلان تلقائيًا عند فتح لوحة الصيانة نفسها —
     // الأول كان يُحمَّل فقط عند فتح الشاشة المنفصلة القديمة، والثاني لم يكن
@@ -65,7 +86,47 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
       final state = context.read<AppState>();
       state.reloadIncidents();
       state.reloadMaintenanceQuickStats();
+      PurchasesService.instance.ensureAccess();
     });
+  }
+
+  final _purchasesBoardKey = GlobalKey<PurchasesBoardState>();
+
+  /// زر "+" في "المهام العامة": مهمة صيانة (كما كان) أو مهمة مشتريات (جديد).
+  Future<void> _chooseNewTask(bool canPurchase) async {
+    if (!canPurchase) {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MaintenanceNewReportScreen()));
+      return;
+    }
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.build_outlined, color: AppColors.maintenance),
+              title: const Text('مهمة صيانة'),
+              onTap: () => Navigator.of(ctx).pop('task'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.add_shopping_cart_outlined, color: kPurchasesColor),
+              title: const Text('مهمة مشتريات'),
+              subtitle: const Text('طلب قطعة بصورة ونص — يصل واتساب للصيانة وقسم المشتريات'),
+              onTap: () => Navigator.of(ctx).pop('purchase'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'task') {
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MaintenanceNewReportScreen()));
+    } else if (await openNewPurchase(context)) {
+      if (!mounted) return;
+      setState(() => _tab = _DashTab.purchases);
+      _purchasesBoardKey.currentState?.reload(silent: true);
+    }
   }
 
   // الحذف من هنا (لوحة العمل اليومية، أي حالة غير مكتمل) قرار صريح من
@@ -164,6 +225,7 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
         ]..sort((a, b) => _feedTime(b).compareTo(_feedTime(a))),
       _DashTab.preventive => openReports.where((r) => !r.isEmergency).toList(),
       _DashTab.tasks => openReports.where((r) => r.isTask).toList(),
+      _DashTab.purchases => const <Object>[],
     };
 
     final now = DateTime.now();
@@ -224,15 +286,26 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
     // PATCH /api/work-orders/:id/assign على السيرفر (maintenance_manager + admin).
     final canCreateTask = canManage;
     final canAssign = canManage;
+    // المشتريات: الظهور والصلاحيات من السيرفر (GET /api/purchases/meta).
+    final purchasesMeta = PurchasesService.instance.access.value;
+    final showPurchases = purchasesMeta != null;
+    final canCreatePurchase = purchasesMeta?.canCreate == true;
     Widget? fab;
     if (tab == _DashTab.tasks && canCreateTask) {
       fab = FloatingActionButton(
         backgroundColor: AppColors.maintenance,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const MaintenanceNewReportScreen()),
-        ),
+        onPressed: () => _chooseNewTask(canCreatePurchase),
         child: const Icon(Icons.add, color: Colors.white),
+      );
+    } else if (tab == _DashTab.purchases && canCreatePurchase) {
+      fab = FloatingActionButton(
+        backgroundColor: kPurchasesColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        onPressed: () async {
+          if (await openNewPurchase(context)) _purchasesBoardKey.currentState?.reload(silent: true);
+        },
+        child: const Icon(Icons.add_shopping_cart_outlined, color: Colors.white),
       );
     } else if (tab == _DashTab.preventive && canManage) {
       fab = FloatingActionButton(
@@ -299,7 +372,7 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
+                      if (tab != _DashTab.purchases) Row(
                         children: [
                           KpiCard(value: avgResolutionLabel, label: 'متوسط وقت الإصلاح', valueColor: AppColors.maintenance),
                           const SizedBox(width: 10),
@@ -308,7 +381,7 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
                           KpiCard(value: '٪${ArabicFormat.toEasternDigits(preventiveRatio)}', label: 'نسبة الوقائي', valueColor: AppColors.maintenance),
                         ],
                       ),
-                      if (quickStatsLine != null) ...[
+                      if (quickStatsLine != null && tab != _DashTab.purchases) ...[
                         const SizedBox(height: 10),
                         InfoNote(text: quickStatsLine, color: AppColors.maintenance, icon: Icons.insights_outlined),
                       ],
@@ -321,10 +394,15 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
                             Expanded(child: _Segment(label: 'الأعطال الطارئة', selected: tab == _DashTab.emergency, onTap: () => setState(() => _tab = _DashTab.emergency))),
                             Expanded(child: _Segment(label: 'أعمال وقائية', selected: tab == _DashTab.preventive, onTap: () => setState(() => _tab = _DashTab.preventive))),
                             Expanded(child: _Segment(label: 'المهام العامة', selected: tab == _DashTab.tasks, onTap: () => setState(() => _tab = _DashTab.tasks))),
+                            if (showPurchases)
+                              Expanded(child: _Segment(label: 'المشتريات', selected: tab == _DashTab.purchases, onTap: () => setState(() => _tab = _DashTab.purchases))),
                           ],
                         ),
                       ),
                       const SizedBox(height: 14),
+                      if (tab == _DashTab.purchases)
+                        Expanded(child: PurchasesBoard(key: _purchasesBoardKey))
+                      else
                       Expanded(
                         child: feedItems.isEmpty
                             ? const Center(child: Text('لا توجد بلاغات جارية', style: TextStyle(color: AppColors.textMuted)))

@@ -10,6 +10,8 @@ import '../../widgets/common.dart';
 import '../general/general_report_screen.dart';
 import '../notifications/notifications_screen.dart';
 import '../safety/safety_permit_request_screen.dart';
+import '../purchases/purchases_board.dart' show PurchasesBoardScreen, kPurchasesColor;
+import '../purchases/purchases_service.dart' show PurchasesService;
 
 /// قسم «المستودع العام» (طلب المالك 2026-11-24) — الشاشة الرئيسية لدور «قسم عام»
 /// (موظفو المستودعات والمكاتب الإدارية) بدل شاشة البلاغ الوحيدة سابقًا. فيها طلبان:
@@ -36,6 +38,7 @@ class _WarehouseHomeScreenState extends State<WarehouseHomeScreen> {
   }
 
   Future<void> _refresh() async {
+    PurchasesService.instance.ensureAccess(force: true);
     final state = context.read<AppState>();
     await Future.wait([state.reloadPermits(), state.reloadIncidents()]);
   }
@@ -146,6 +149,25 @@ class _WarehouseHomeScreenState extends State<WarehouseHomeScreen> {
                   );
                   if (mounted) _refresh();
                 },
+              ),
+              // المشتريات (طلب 2026-12-13): لقسم المشتريات فقط (مهند، أحمد السراجي) حتى لو كان
+              // دور حسابه «عام» — السيرفر يحدد من يراها (إعداد purchasing_user_ids).
+              ValueListenableBuilder(
+                valueListenable: PurchasesService.instance.access,
+                builder: (context, meta, _) => meta == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: _ActionCard(
+                          icon: Icons.shopping_cart_outlined,
+                          color: kPurchasesColor,
+                          title: 'المشتريات',
+                          subtitle: 'لوحة طلبات شراء القطع — Purchases board',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => const PurchasesBoardScreen()),
+                          ),
+                        ),
+                      ),
               ),
               const SizedBox(height: 24),
               const Text('طلباتي', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),

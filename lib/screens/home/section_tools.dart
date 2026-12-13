@@ -14,6 +14,8 @@ import '../reference/reference_home_screen.dart' show ReferenceHomeScreen;
 import '../reference/reference_service.dart' show ReferenceService;
 import '../overtime/overtime_home_screen.dart' show OvertimeHomeScreen, canOpenOvertimeTab;
 import '../overtime/overtime_widgets.dart' show kOvertimeColor;
+import '../purchases/purchases_board.dart' show PurchasesBoardScreen, kPurchasesColor;
+import '../purchases/purchases_service.dart' show PurchasesService;
 
 /// ترتيب الصفحة الرئيسية والشريط السفلي (قرار المالك 2026-10-26): أربعة أقسام فقط —
 /// الإنتاج، الصيانة، السلامة، الإدارة — وبقية الشاشات صارت «أدوات» داخل الأقسام:
@@ -41,6 +43,11 @@ const String kToolMamoulReport = 'mamoul_report';
 /// مرجع الصيانة (مكائن، قطع، تعليمات، كتالوجات): لقائمة أسماء محددة فقط — القيد الملزم على خادم المرجع.
 const String kToolReference = 'reference';
 
+/// المشتريات (طلب 2026-12-13): لوحة طلبات شراء القطع. أفراد الصيانة يرونها تبويبًا داخل لوحة
+/// الصيانة؛ وهذا الزر لقسم المشتريات (مهند، أحمد السراجي) لأن دوريهما خارج الصيانة. من يرى
+/// القسم يحدده السيرفر (إعداد purchasing_user_ids) — راجع PurchasesService.ensureAccess.
+const String kToolPurchases = 'purchases';
+
 /// الأقسام التي يراها المستخدم، بالترتيب المعتمد (إنتاج، صيانة، سلامة، إدارة).
 List<String> visibleSections(AppUser? user) {
   final out = <String>[];
@@ -64,6 +71,11 @@ bool canUseTool(String tool, AppUser? user) {
   if (tool == kToolMamoulReport) return canOpenMamoulMonitor(user);
   if (tool == kToolReference) return ReferenceService.instance.level.value != null;
   if (tool == kToolInventory) return r == AppRole.admin || isMaintenanceRole(r) || isInventoryOnlyRole(r);
+  if (tool == kToolPurchases) {
+    // من يرى قسم الصيانة يجد المشتريات تبويبًا داخله، فلا نكرر الزر.
+    final seesMaintenance = r == AppRole.admin || isMaintenanceRole(r) || isInventoryOnlyRole(r);
+    return !seesMaintenance && PurchasesService.instance.access.value != null;
+  }
   return false;
 }
 
@@ -73,6 +85,7 @@ String toolLabel(String tool) {
   if (tool == kToolMamoul) return 'المعمول';
   if (tool == kToolReference) return 'مرجع الصيانة';
   if (tool == kToolMamoulReport) return 'تقرير تشغيل المعمول';
+  if (tool == kToolPurchases) return 'المشتريات';
   return 'العمل الإضافي';
 }
 
@@ -82,6 +95,7 @@ IconData toolIcon(String tool) {
   if (tool == kToolMamoul) return Icons.precision_manufacturing_outlined;
   if (tool == kToolReference) return Icons.menu_book_outlined;
   if (tool == kToolMamoulReport) return Icons.assignment_outlined;
+  if (tool == kToolPurchases) return Icons.shopping_cart_outlined;
   return Icons.more_time_outlined;
 }
 
@@ -90,6 +104,7 @@ Color toolColor(String tool) {
   if (tool == kToolReference) return AppColors.maintenance;
   if (tool == kToolInventory) return AppColors.inventory;
   if (tool == kToolMamoul || tool == kToolMamoulReport) return kMamoulColor;
+  if (tool == kToolPurchases) return kPurchasesColor;
   return kOvertimeColor;
 }
 
@@ -110,7 +125,7 @@ List<String> toolsForSection(String section, AppUser? user, {String? facility}) 
   final sections = visibleSections(user);
   if (!sections.contains(section)) return out;
 
-  const ordered = <String>[kToolReference, kToolLeaves, kToolInventory, kToolMamoul];
+  const ordered = <String>[kToolPurchases, kToolReference, kToolLeaves, kToolInventory, kToolMamoul];
   for (final tool in ordered) {
     if (!canUseTool(tool, user)) continue;
     final home = _homeSectionOf(tool);
@@ -144,6 +159,8 @@ void openSectionTool(BuildContext context, String tool) {
     screen = const ReferenceHomeScreen();
   } else if (tool == kToolMamoulReport) {
     screen = const MamoulOpReportsHomeScreen();
+  } else if (tool == kToolPurchases) {
+    screen = const PurchasesBoardScreen();
   } else {
     screen = const OvertimeHomeScreen();
   }
@@ -165,9 +182,13 @@ class SectionToolsBar extends StatelessWidget {
     final user = context.watch<AuthService>().currentUser;
     // بعد انتهاء البناء: قد يغيّر المستوى فيُعاد رسم الشريط.
     Future<void>.microtask(ReferenceService.instance.ensureAccess);
+    Future<void>.microtask(PurchasesService.instance.ensureAccess);
     return ValueListenableBuilder<String?>(
       valueListenable: ReferenceService.instance.level,
-      builder: (context, _, __) => _bar(context, user),
+      builder: (context, _, __) => ValueListenableBuilder(
+        valueListenable: PurchasesService.instance.access,
+        builder: (context, _, __) => _bar(context, user),
+      ),
     );
   }
 
