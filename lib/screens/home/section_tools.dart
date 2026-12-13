@@ -71,11 +71,9 @@ bool canUseTool(String tool, AppUser? user) {
   if (tool == kToolMamoulReport) return canOpenMamoulMonitor(user);
   if (tool == kToolReference) return ReferenceService.instance.level.value != null;
   if (tool == kToolInventory) return r == AppRole.admin || isMaintenanceRole(r) || isInventoryOnlyRole(r);
-  if (tool == kToolPurchases) {
-    // من يرى قسم الصيانة يجد المشتريات تبويبًا داخله، فلا نكرر الزر.
-    final seesMaintenance = r == AppRole.admin || isMaintenanceRole(r) || isInventoryOnlyRole(r);
-    return !seesMaintenance && PurchasesService.instance.access.value != null;
-  }
+  // المشتريات: زر بجانب المخزون والمعمول والعمل الإضافي (قرار خالد 2026-12-13) لكل من
+  // يسمح له السيرفر (GET /api/purchases/meta)، داخل قسم الصيانة أو أول قسم يراه.
+  if (tool == kToolPurchases) return PurchasesService.instance.access.value != null;
   return false;
 }
 
@@ -114,6 +112,7 @@ String? _homeSectionOf(String tool) {
   if (tool == kToolInventory) return kSectionMaintenance;
   if (tool == kToolMamoul) return kSectionMaintenance;
   if (tool == kToolReference) return kSectionMaintenance;
+  if (tool == kToolPurchases) return kSectionMaintenance;
   return null;
 }
 
@@ -125,7 +124,7 @@ List<String> toolsForSection(String section, AppUser? user, {String? facility}) 
   final sections = visibleSections(user);
   if (!sections.contains(section)) return out;
 
-  const ordered = <String>[kToolPurchases, kToolReference, kToolLeaves, kToolInventory, kToolMamoul];
+  const ordered = <String>[kToolReference, kToolLeaves, kToolInventory, kToolMamoul, kToolPurchases];
   for (final tool in ordered) {
     if (!canUseTool(tool, user)) continue;
     final home = _homeSectionOf(tool);
