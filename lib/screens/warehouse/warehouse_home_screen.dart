@@ -130,6 +130,7 @@ class _WarehouseHomeScreenState extends State<WarehouseHomeScreen> {
                 onTap: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => SafetyPermitRequestScreen(
+                      initialSite: 'المستودع العام',
                       // «المستودع العام» هو الموقع الافتراضي أصلًا، فلا نكرره كتفصيل.
                       initialDetail: location == 'المستودع العام' ? null : location,
                     )),

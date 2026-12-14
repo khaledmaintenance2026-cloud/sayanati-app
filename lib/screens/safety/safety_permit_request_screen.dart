@@ -17,14 +17,19 @@ class SafetyPermitRequestScreen extends StatefulWidget {
   /// (مثل «مستودع التام - رجال») والموقع الافتراضي أصلًا «المستودع العام».
   final String? initialDetail;
 
-  const SafetyPermitRequestScreen({super.key, this.initialDetail});
+  /// «موقع العمل» المختار مسبقًا (اختياري) — قسم «المستودع العام» يمرّر «المستودع العام».
+  /// بدونه يبقى الحقل فارغًا ويجب اختياره قبل الإرسال.
+  final String? initialSite;
+
+  const SafetyPermitRequestScreen({super.key, this.initialDetail, this.initialSite});
 
   @override
   State<SafetyPermitRequestScreen> createState() => _SafetyPermitRequestScreenState();
 }
 
 class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
-  String _location = kFacilityLocations.first;
+  /// «موقع العمل» (إلزامي، من kPermitWorkSites) — null حتى يختاره المستخدم.
+  String? _site;
   final _detailCtrl = TextEditingController();
   final _officeNameCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
@@ -48,6 +53,7 @@ class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
     super.initState();
     final phone = context.read<AuthService>().currentUser?.phone;
     if (phone != null && phone.isNotEmpty) _phoneCtrl.text = phone;
+    if (kPermitWorkSites.containsKey(widget.initialSite)) _site = widget.initialSite;
     final detail = widget.initialDetail;
     if (detail != null && detail.isNotEmpty) _detailCtrl.text = detail;
   }
@@ -63,11 +69,16 @@ class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
     super.dispose();
   }
 
-  String get _fullLocation =>
-      _detailCtrl.text.trim().isEmpty ? _location : '$_location — ${_detailCtrl.text.trim()}';
+  /// المصنع المخزَّن في location (مثل «مصنع الرجال») مع التفاصيل إن وُجدت.
+  String get _fullLocation {
+    final facility = kPermitWorkSites[_site] ?? _site ?? '';
+    final detail = _detailCtrl.text.trim();
+    return detail.isEmpty ? facility : '$facility — $detail';
+  }
 
   bool get _canSubmit =>
       !_submitting &&
+      _site != null &&
       _descCtrl.text.trim().isNotEmpty &&
       _operationTypes.isNotEmpty &&
       _equipmentPhotoDataUrl != null;
@@ -155,6 +166,7 @@ class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
     setState(() => _submitting = true);
     try {
       await context.read<AppState>().requestPermitCloud(
+            site: _site!,
             location: _fullLocation,
             description: _descCtrl.text.trim(),
             workersCount: int.tryParse(_countCtrl.text.trim()) ?? 1,
@@ -222,13 +234,19 @@ class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
                   const SizedBox(height: 6),
                   TextField(controller: _officeNameCtrl, decoration: _decoration(hint: 'مثال: قسم الصيانة الميكانيكية')),
                   const SizedBox(height: 14),
-                  const Text('الموقع', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-                  const SizedBox(height: 6),
-                  DropdownButtonFormField<String>(
-                    value: _location,
-                    decoration: _decoration(),
-                    items: kFacilityLocations.map((l) => DropdownMenuItem(value: l, child: Text(l))).toList(),
-                    onChanged: (v) => setState(() => _location = v ?? _location),
+                  const Text('موقع العمل (إلزامي)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: kPermitWorkSites.keys
+                        .map((s) => ChoiceChip(
+                              label: Text(s),
+                              selected: _site == s,
+                              selectedColor: AppColors.safety.withOpacity(0.28),
+                              onSelected: (_) => setState(() => _site = s),
+                            ))
+                        .toList(),
                   ),
                   const SizedBox(height: 10),
                   const Text('تفاصيل الموقع (اختياري)', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
