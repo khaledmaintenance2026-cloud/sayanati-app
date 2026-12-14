@@ -1573,6 +1573,7 @@ class AppState extends ChangeNotifier {
   /// اسم/دور مقدّم الطلب يُحدَّدان تلقائيًا على السيرفر من رمز الدخول، فلا
   /// حاجة لإرسالهما هنا.
   Future<SafetyPermit> requestPermitCloud({
+    required String site,
     required String location,
     required String description,
     required int workersCount,
@@ -1586,6 +1587,7 @@ class AppState extends ChangeNotifier {
     String? relatedWorkOrderId,
   }) async {
     final data = await _api.post('/safety-permits', {
+      'site': site,
       'location': location,
       'description': description,
       'workersCount': workersCount,
