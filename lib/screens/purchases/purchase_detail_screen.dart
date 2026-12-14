@@ -4,6 +4,8 @@ import '../../services/api_client.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart' show PhotoThumbnailButton;
 import 'purchase_form_screen.dart';
+import 'purchase_invoice_screen.dart';
+import 'purchase_invoices_service.dart';
 import 'purchase_move_dialogs.dart';
 import 'purchases_board.dart' show statusColor, kPurchasesColor;
 import 'purchases_service.dart';
@@ -27,6 +29,8 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
   PurchasesMeta? _meta;
   String? _error;
   bool _busy = false;
+  /// رفع الفواتير ورؤيتها: قسم المشتريات والإدارة فقط (السيرفر يقرر).
+  bool _canInvoices = false;
 
   @override
   void initState() {
@@ -38,13 +42,18 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
 
   Future<void> _load() async {
     try {
-      final results = await Future.wait([_service.fetchOne(widget.id), _service.fetchMeta()]);
+      final results = await Future.wait([
+        _service.fetchOne(widget.id),
+        _service.fetchMeta(),
+        PurchaseInvoicesService.instance.fetchMeta(),
+      ]);
       if (!mounted) return;
       final one = results[0] as (PurchaseRequest, List<PurchaseEvent>);
       setState(() {
         _p = one.$1;
         _events = one.$2;
         _meta = results[1] as PurchasesMeta;
+        _canInvoices = (results[2] as (bool, bool)).$1;
         _error = null;
       });
     } catch (e) {
@@ -144,6 +153,10 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                   _infoCard(p),
                   const SizedBox(height: 14),
                   if (meta != null && meta.canMove) _actions(p, meta),
+                  if (_canInvoices && p.status != 'requested') ...[
+                    const SizedBox(height: 18),
+                    PurchaseInvoicesSection(key: ValueKey('inv-${p.id}-${p.status}'), requestId: p.id, requestStatus: p.status, onChanged: _load),
+                  ],
                   const SizedBox(height: 18),
                   Text(tr('history'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),

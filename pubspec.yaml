@@ -65,6 +65,7 @@ dependencies:
   # بدل SharedPreferences العادي (نص صريح غير مشفّر) — الرمز صالح لمدة ٣٠
   # يومًا فيستحق حماية أقوى من التخزين العادي (راجع lib/services/api_client.dart).
   flutter_secure_storage: ^9.2.2
+  file_picker: ^11.0.3
 
 dev_dependencies:
   flutter_test:

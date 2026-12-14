@@ -7,6 +7,7 @@ import '../../services/api_client.dart';
 import '../../theme/app_theme.dart';
 import 'purchase_detail_screen.dart';
 import 'purchase_form_screen.dart';
+import 'purchase_invoices_service.dart';
 import 'purchase_move_dialogs.dart';
 import 'purchases_service.dart';
 import 'purchases_strings.dart';
@@ -17,6 +18,11 @@ const Color kPurchasesColor = Color(0xFFB5541C);
 /// لون الكرت المتأخر (أكثر من ٣ أيام في نفس العمود).
 const Color kDelayedRed = Color(0xFFC62828);
 const Color kDelayedBg = Color(0xFFFDECEC);
+
+/// كرت وصلت قطعته ولم تُرفع فاتورته بعد: غامق حتى تُضاف الفاتورة (طلب خالد 2026-12-14).
+/// التأخر يبقى ظاهرًا كإطار أحمر فوق اللون الغامق.
+const Color kNoInvoiceBg = Color(0xFF353C47);
+const Color kNoInvoiceRed = Color(0xFFFF6B6B);
 
 Color statusColor(String status) {
   switch (status) {
@@ -97,6 +103,9 @@ class PurchasesBoardState extends State<PurchasesBoard> {
   final Set<String> _busy = {};
   final _searchCtrl = TextEditingController();
   bool _urgentOnly = false;
+  bool _awaitingInvoiceOnly = false;
+  /// حالة فاتورة كل كرت (missing | review | approved) من /purchase-invoices/board-status.
+  Map<String, String> _invoiceStatus = const {};
   Timer? _timer;
   Timer? _debounce;
 
@@ -122,12 +131,14 @@ class PurchasesBoardState extends State<PurchasesBoard> {
     try {
       final results = await Future.wait([
         _service.fetchBoard(q: _searchCtrl.text, priority: _urgentOnly ? 'urgent' : null),
+        PurchaseInvoicesService.instance.fetchBoardStatus(),
         if (_meta == null || !silent) _service.fetchMeta(),
       ]);
       if (!mounted) return;
       setState(() {
         _columns = results[0] as Map<String, List<PurchaseRequest>>;
-        if (results.length > 1) _meta = results[1] as PurchasesMeta;
+        _invoiceStatus = results[1] as Map<String, String>;
+        if (results.length > 2) _meta = results[2] as PurchasesMeta;
         _error = null;
         _loading = false;
       });
@@ -238,6 +249,15 @@ class PurchasesBoardState extends State<PurchasesBoard> {
                 reload(silent: true);
               },
             ),
+            if (_invoiceStatus.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              FilterChip(
+                avatar: const Icon(Icons.receipt_long_outlined, size: 16),
+                label: Text('${tr('invoice_missing')} (${pNum(_invoiceStatus.values.where((v) => v == 'missing').length)})'),
+                selected: _awaitingInvoiceOnly,
+                onSelected: (v) => setState(() => _awaitingInvoiceOnly = v),
+              ),
+            ],
             IconButton(tooltip: tr('refresh'), onPressed: () => reload(), icon: const Icon(Icons.refresh)),
           ],
         ),
@@ -313,7 +333,8 @@ class PurchasesBoardState extends State<PurchasesBoard> {
   }
 
   Widget _column(String status) {
-    final cards = _columns[status] ?? const [];
+    var cards = _columns[status] ?? const <PurchaseRequest>[];
+    if (_awaitingInvoiceOnly) cards = cards.where((c) => _invoiceStatus[c.id] == 'missing').toList();
     final canMove = _meta?.canMove == true;
     return DragTarget<PurchaseRequest>(
       onWillAcceptWithDetails: (d) => canMove && d.data.status != status,
@@ -373,6 +394,7 @@ class PurchasesBoardState extends State<PurchasesBoard> {
     final face = PurchaseCard(
       card: card,
       busy: _busy.contains(card.id),
+      invoiceStatus: _invoiceStatus[card.id],
       onTap: () => _openDetails(card),
       onMoveMenu: canMove ? () => _showMoveMenu(card) : null,
     );
@@ -381,7 +403,7 @@ class PurchasesBoardState extends State<PurchasesBoard> {
       color: Colors.transparent,
       child: Directionality(
         textDirection: PurchasesLang.direction,
-        child: SizedBox(width: 250, child: Opacity(opacity: 0.92, child: PurchaseCard(card: card, elevated: true))),
+        child: SizedBox(width: 250, child: Opacity(opacity: 0.92, child: PurchaseCard(card: card, elevated: true, invoiceStatus: _invoiceStatus[card.id]))),
       ),
     );
     final dimmed = Opacity(opacity: 0.35, child: face);
@@ -446,16 +468,23 @@ class PurchaseCard extends StatelessWidget {
   final bool elevated;
   final VoidCallback? onTap;
   final VoidCallback? onMoveMenu;
+  /// حالة الفاتورة: missing (غامق) | review | approved | null (لا تنطبق).
+  final String? invoiceStatus;
 
-  const PurchaseCard({super.key, required this.card, this.busy = false, this.elevated = false, this.onTap, this.onMoveMenu});
+  const PurchaseCard({super.key, required this.card, this.busy = false, this.elevated = false, this.onTap, this.onMoveMenu, this.invoiceStatus});
 
   @override
   Widget build(BuildContext context) {
     final thumb = card.photoUrls.isNotEmpty ? card.photoUrls.first : null;
     // متأخر أكثر من ٣ أيام في نفس العمود: الكرت كله أحمر (طلب 2026-12-13).
     final delayed = card.isDelayed;
+    final dark = invoiceStatus == 'missing';
+    final titleColor = dark ? Colors.white : AppColors.textPrimary;
+    final subColor = dark ? const Color(0xFFCBD2DC) : AppColors.textSecondary;
+    final mutedColor = dark ? const Color(0xFFAEB6C2) : AppColors.textMuted;
+    final red = dark ? kNoInvoiceRed : kDelayedRed;
     return Material(
-      color: delayed ? kDelayedBg : AppColors.surface,
+      color: dark ? kNoInvoiceBg : (delayed ? kDelayedBg : AppColors.surface),
       elevation: elevated ? 6 : 0,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -466,8 +495,8 @@ class PurchaseCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: delayed ? kDelayedRed : (card.isUrgent ? const Color(0xFFE5A3A3) : AppColors.border),
-              width: delayed ? 1.6 : 1,
+              color: delayed ? red : (dark ? kNoInvoiceBg : (card.isUrgent ? const Color(0xFFE5A3A3) : AppColors.border)),
+              width: delayed ? (dark ? 2.2 : 1.6) : 1,
             ),
           ),
           child: Column(
@@ -488,9 +517,9 @@ class PurchaseCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(card.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary)),
+                        Text(card.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: titleColor)),
                         const SizedBox(height: 2),
-                        Text(card.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                        Text(card.description, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: subColor)),
                       ],
                     ),
                   ),
@@ -500,7 +529,7 @@ class PurchaseCard extends StatelessWidget {
                     InkWell(
                       borderRadius: BorderRadius.circular(8),
                       onTap: onMoveMenu,
-                      child: const Padding(padding: EdgeInsets.all(2), child: Icon(Icons.more_vert, size: 18, color: AppColors.textMuted)),
+                      child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.more_vert, size: 18, color: mutedColor)),
                     ),
                 ],
               ),
@@ -509,28 +538,30 @@ class PurchaseCard extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  if (delayed) _Tag(text: delayedLabel(card.daysInColumn), color: kDelayedRed, icon: Icons.schedule),
-                  _Tag(text: '${pQty(card.quantity)} ${card.unit}', color: AppColors.textSecondary),
-                  if (card.isUrgent) _Tag(text: tr('urgent'), color: const Color(0xFFC62828)),
+                  if (dark) _Tag(text: tr('invoice_missing'), color: const Color(0xFFFFD27A), icon: Icons.receipt_long_outlined, onDark: true),
+                  if (invoiceStatus == 'review') _Tag(text: tr('invoice_review'), color: const Color(0xFFB45309), icon: Icons.receipt_long_outlined),
+                  if (delayed) _Tag(text: delayedLabel(card.daysInColumn), color: red, icon: Icons.schedule, onDark: dark),
+                  _Tag(text: '${pQty(card.quantity)} ${card.unit}', color: AppColors.textSecondary, onDark: dark),
+                  if (card.isUrgent) _Tag(text: tr('urgent'), color: const Color(0xFFC62828), onDark: dark),
                   if (card.status == 'verified' && card.result != null)
-                    _Tag(text: tr(card.result!), color: card.result == 'passed' ? AppColors.successText : const Color(0xFFC62828)),
-                  if (card.overdue) _Tag(text: tr('overdue'), color: const Color(0xFFB45309)),
-                  if (card.supplierName != null && card.status != 'requested') _Tag(text: card.supplierName!, color: const Color(0xFF1D5FA8)),
-                  if (card.workOrderId != null) _Tag(text: '#${pNum(card.workOrderId!)}', color: AppColors.maintenance, icon: Icons.build_outlined),
-                  if (card.cost != null) _Tag(text: pMoney(card.cost!), color: kPurchasesColor),
+                    _Tag(text: tr(card.result!), color: card.result == 'passed' ? AppColors.successText : const Color(0xFFC62828), onDark: dark),
+                  if (card.overdue) _Tag(text: tr('overdue'), color: const Color(0xFFB45309), onDark: dark),
+                  if (card.supplierName != null && card.status != 'requested') _Tag(text: card.supplierName!, color: const Color(0xFF1D5FA8), onDark: dark),
+                  if (card.workOrderId != null) _Tag(text: '#${pNum(card.workOrderId!)}', color: AppColors.maintenance, icon: Icons.build_outlined, onDark: dark),
+                  if (card.cost != null) _Tag(text: pMoney(card.cost!), color: kPurchasesColor, onDark: dark),
                 ],
               ),
               const SizedBox(height: 8),
               Row(
                 children: [
-                  const Icon(Icons.calendar_today_outlined, size: 13, color: AppColors.textMuted),
+                  Icon(Icons.calendar_today_outlined, size: 13, color: mutedColor),
                   const SizedBox(width: 4),
-                  Text(pDate(card.createdAt), style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                  Text(pDate(card.createdAt), style: TextStyle(fontSize: 11.5, color: mutedColor)),
                   if (card.equipmentName != null) ...[
                     const SizedBox(width: 10),
-                    const Icon(Icons.precision_manufacturing_outlined, size: 13, color: AppColors.textMuted),
+                    Icon(Icons.precision_manufacturing_outlined, size: 13, color: mutedColor),
                     const SizedBox(width: 4),
-                    Expanded(child: Text(card.equipmentName!, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted))),
+                    Expanded(child: Text(card.equipmentName!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: mutedColor))),
                   ],
                 ],
               ),
@@ -546,13 +577,16 @@ class _Tag extends StatelessWidget {
   final String text;
   final Color color;
   final IconData? icon;
-  const _Tag({required this.text, required this.color, this.icon});
+  /// على خلفية الكرت الغامق: لون فاتح للنص وخلفية أوضح.
+  final bool onDark;
+  const _Tag({required this.text, required this.color, this.icon, this.onDark = false});
 
   @override
   Widget build(BuildContext context) {
+    final color = onDark ? Color.lerp(this.color, Colors.white, 0.55)! : this.color;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: color.withOpacity(0.10), borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: color.withOpacity(onDark ? 0.18 : 0.10), borderRadius: BorderRadius.circular(8)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
