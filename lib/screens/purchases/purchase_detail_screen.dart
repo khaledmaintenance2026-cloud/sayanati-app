@@ -115,7 +115,7 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
         title: Text(tr('details'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
         actions: [
           IconButton(onPressed: PurchasesLang.toggle, tooltip: tr('language'), icon: const Icon(Icons.translate)),
-          if (p != null && meta?.canManage == true) ...[
+          if (p != null && meta?.canEdit == true)
             IconButton(
               tooltip: tr('edit'),
               icon: const Icon(Icons.edit_outlined),
@@ -124,8 +124,8 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                 if (saved == true) _load();
               },
             ),
+          if (p != null && meta?.canDelete == true)
             IconButton(tooltip: tr('delete'), icon: const Icon(Icons.delete_outline), onPressed: _delete),
-          ],
         ],
       ),
       body: p == null
