@@ -185,6 +185,9 @@ class PurchasesMeta {
   final bool canCreate;
   final bool canMove;
   final bool canManage;
+  /// تعديل/حذف الطلب: الإدارة + قسم المشتريات (طلب خالد 2026-12-14). سيرفر أقدم لا يرسلهما → canManage.
+  final bool canEdit;
+  final bool canDelete;
   final List<PurchaseOption> suppliers;
   final List<PurchaseOption> workOrders;
   final List<PurchaseOption> inventoryItems;
@@ -194,6 +197,8 @@ class PurchasesMeta {
     required this.canCreate,
     required this.canMove,
     required this.canManage,
+    required this.canEdit,
+    required this.canDelete,
     required this.suppliers,
     required this.workOrders,
     required this.inventoryItems,
@@ -216,6 +221,8 @@ class PurchasesMeta {
       canCreate: p['canCreate'] == true,
       canMove: p['canMove'] == true,
       canManage: p['canManage'] == true,
+      canEdit: (p['canEdit'] ?? p['canManage']) == true,
+      canDelete: (p['canDelete'] ?? p['canManage']) == true,
       suppliers: list('suppliers').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
       workOrders: wos,
       inventoryItems: list('inventoryItems').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
