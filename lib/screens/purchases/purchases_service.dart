@@ -47,6 +47,9 @@ class PurchaseRequest {
   final String? inventoryItemId;
   final String? inventoryItemName;
   final String? equipmentName;
+  /// نوع الطلب (2026-12-16): consumable (عدة استهلاكية) | machine_part (قطعة لمكينة) | null (طلب قديم).
+  final String? itemKind;
+  final String? equipmentId;
   final DateTime? neededBy;
   final String? supplierId;
   final String? supplierName;
@@ -77,6 +80,8 @@ class PurchaseRequest {
     required this.inventoryItemId,
     required this.inventoryItemName,
     required this.equipmentName,
+    required this.itemKind,
+    required this.equipmentId,
     required this.neededBy,
     required this.supplierId,
     required this.supplierName,
@@ -129,6 +134,8 @@ class PurchaseRequest {
         inventoryItemId: _s(d['inventory_item_id']),
         inventoryItemName: _s(d['inventory_item_name']),
         equipmentName: _s(d['equipment_name']),
+        itemKind: _s(d['item_kind']),
+        equipmentId: _s(d['equipment_id']),
         neededBy: _day(d['needed_by']),
         supplierId: _s(d['supplier_id']),
         supplierName: _s(d['supplier_name']),
@@ -192,6 +199,8 @@ class PurchasesMeta {
   final List<PurchaseOption> workOrders;
   final List<PurchaseOption> inventoryItems;
   final Map<String, String> workOrderEquipment;
+  /// قائمة المكائن (جدول equipment في قسم الإنتاج) لاختيار مكينة قطعة الغيار.
+  final List<PurchaseOption> machines;
 
   PurchasesMeta({
     required this.canCreate,
@@ -203,6 +212,7 @@ class PurchasesMeta {
     required this.workOrders,
     required this.inventoryItems,
     required this.workOrderEquipment,
+    this.machines = const [],
   });
 
   factory PurchasesMeta.fromApi(Map<String, dynamic> d) {
@@ -227,6 +237,7 @@ class PurchasesMeta {
       workOrders: wos,
       inventoryItems: list('inventoryItems').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
       workOrderEquipment: equipment,
+      machines: list('machines').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
     );
   }
 }

@@ -46,6 +46,11 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
 
   String _priority = 'normal';
   String _status = 'requested';
+  /// نوع الطلب (إلزامي، طلب خالد 2026-12-16): consumable | machine_part.
+  String? _kind;
+  /// المكينة المختارة من القائمة (null = اسم جديد يُضاف للقائمة على السيرفر).
+  String? _machineId;
+  final _machineFocus = FocusNode();
   String? _workOrderId;
   String? _inventoryItemId;
   String? _supplierId;
@@ -74,6 +79,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     _po = TextEditingController(text: e?.poNumber ?? '');
     _priority = e?.priority ?? 'normal';
     _status = e?.status ?? 'requested';
+    _kind = e?.itemKind;
+    _machineId = e?.equipmentId;
     _workOrderId = e?.workOrderId ?? widget.workOrderId;
     _inventoryItemId = e?.inventoryItemId;
     _supplierId = e?.supplierId;
@@ -101,6 +108,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     for (final c in [_title, _desc, _qty, _unit, _equipment, _cost, _po, _supplierName]) {
       c.dispose();
     }
+    _machineFocus.dispose();
     super.dispose();
   }
 
@@ -166,6 +174,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     final q = _parseNum(_qty.text);
     if (q == null || q <= 0) return false;
     if (_needsSupplier && (_newSupplier ? _supplierName.text.trim().isEmpty : _supplierId == null)) return false;
+    if (_kind == null) return false;
+    if (_kind == 'machine_part' && _equipment.text.trim().isEmpty) return false;
     return true;
   }
 
@@ -181,6 +191,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       'work_order_id': _workOrderId,
       'inventory_item_id': _inventoryItemId,
       'equipment_name': _equipment.text.trim(),
+      'item_kind': _kind,
+      if (_kind == 'machine_part') 'equipment_id': _machineId,
       'needed_by': _neededBy == null ? null : _iso(_neededBy!),
       'cost': _cost.text.trim().isEmpty ? null : _parseNum(_cost.text),
     };
@@ -195,7 +207,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
         if (_removedPhotos.isNotEmpty) body['photos_remove'] = _removedPhotos;
         await _service.update(widget.existing!.id, body);
       } else {
-        body['status'] = _status;
+        // الطلب الجديد يبدأ دائمًا في «مشتريات مطلوبة» (طلب خالد 2026-12-16).
+        body['status'] = 'requested';
         body['photos'] = _newPhotos.map((p) => p.dataUrl).toList();
         if (_status != 'requested') {
           if (_newSupplier) {
@@ -283,19 +296,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                   selected: {_priority},
                   onSelectionChanged: (s) => setState(() => _priority = s.first),
                 ),
-                if (!_isEdit) ...[
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: _status,
-                    isExpanded: true,
-                    decoration: _dec(tr('status')),
-                    items: [
-                      for (final s in const ['requested', 'ordered', 'arrived']) DropdownMenuItem(value: s, child: Text(statusLabel(s))),
-                    ],
-                    onChanged: (v) => setState(() => _status = v ?? 'requested'),
-                  ),
-                ],
-                if (_status != 'requested') ...[
+                if (_isEdit && _status != 'requested') ...[
                   const SizedBox(height: 12),
                   _supplierFields(meta),
                 ],
@@ -310,11 +311,14 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                   ],
                   onChanged: (v) => setState(() {
                     _workOrderId = v;
-                    if (v != null && _equipment.text.trim().isEmpty) _equipment.text = meta.workOrderEquipment[v] ?? '';
+                    if (v != null && _equipment.text.trim().isEmpty) {
+                      _equipment.text = meta.workOrderEquipment[v] ?? '';
+                      _matchMachine(meta);
+                    }
                   }),
                 ),
-                const SizedBox(height: 12),
-                TextField(controller: _equipment, decoration: _dec(tr('equipment'), optional: true)),
+                const SizedBox(height: 16),
+                _kindFields(meta),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String?>(
                   value: meta.inventoryItems.any((i) => i.id == _inventoryItemId) ? _inventoryItemId : null,
@@ -349,6 +353,99 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                   ),
               ],
             ),
+    );
+  }
+
+  /// يربط النص المكتوب بمكينة من القائمة لو تطابق الاسم (بلا فرق مسافات أو حروف كبيرة).
+  void _matchMachine(PurchasesMeta meta) {
+    String norm(String v) => v.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    final t = norm(_equipment.text);
+    _machineId = null;
+    for (final m in meta.machines) {
+      if (norm(m.label) == t) {
+        _machineId = m.id;
+        break;
+      }
+    }
+  }
+
+  /// «نوع الطلب» إلزامي: عدة استهلاكية (المعدة اختيارية كما كانت) أو قطعة لمكينة
+  /// (اسم المكينة إلزامي، من القائمة أو جديد يُضاف لقائمة المكائن).
+  Widget _kindFields(PurchasesMeta meta) {
+    final isPart = _kind == 'machine_part';
+    final newMachine = isPart && _machineId == null && _equipment.text.trim().isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _sectionTitle(tr('item_kind')),
+        SegmentedButton<String>(
+          emptySelectionAllowed: true,
+          segments: [
+            ButtonSegment(value: 'consumable', label: Text(tr('kind_consumable')), icon: const Icon(Icons.handyman_outlined, size: 16)),
+            ButtonSegment(value: 'machine_part', label: Text(tr('kind_machine_part')), icon: const Icon(Icons.precision_manufacturing_outlined, size: 16)),
+          ],
+          selected: _kind == null ? <String>{} : {_kind!},
+          onSelectionChanged: (s) => setState(() {
+            if (s.isEmpty) return; // لا يُلغى الاختيار بعد اختياره
+            _kind = s.first;
+            if (_kind == 'machine_part') _matchMachine(meta);
+          }),
+        ),
+        if (_kind == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(tr('kind_required'), style: const TextStyle(fontSize: 12, color: Color(0xFFC62828))),
+          ),
+        const SizedBox(height: 12),
+        if (isPart)
+          RawAutocomplete<PurchaseOption>(
+            textEditingController: _equipment,
+            focusNode: _machineFocus,
+            displayStringForOption: (o) => o.label,
+            optionsBuilder: (v) {
+              final q = v.text.trim().toLowerCase();
+              final all = meta.machines;
+              final hits = q.isEmpty ? all : all.where((m) => m.label.toLowerCase().contains(q));
+              return hits.take(30);
+            },
+            onSelected: (o) => setState(() => _machineId = o.id),
+            fieldViewBuilder: (context, controller, focus, onSubmit) => TextField(
+              controller: controller,
+              focusNode: focus,
+              onChanged: (_) => setState(() => _matchMachine(meta)),
+              decoration: _dec(tr('machine')).copyWith(
+                hintText: tr('machine_hint'),
+                helperText: newMachine ? tr('machine_new') : null,
+                suffixIcon: const Icon(Icons.arrow_drop_down),
+              ),
+            ),
+            optionsViewBuilder: (context, onSelected, options) => Align(
+              alignment: AlignmentDirectional.topStart,
+              child: Material(
+                elevation: 4,
+                borderRadius: BorderRadius.circular(10),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260, maxWidth: 520),
+                  child: ListView(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    children: [
+                      for (final o in options)
+                        ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.precision_manufacturing_outlined, size: 18),
+                          title: Text(o.label),
+                          onTap: () => onSelected(o),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          TextField(controller: _equipment, onChanged: (_) => setState(() {}), decoration: _dec(tr('equipment'), optional: true)),
+      ],
     );
   }
 
