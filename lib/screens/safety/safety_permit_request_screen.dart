@@ -81,7 +81,11 @@ class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
       _site != null &&
       _descCtrl.text.trim().isNotEmpty &&
       _operationTypes.isNotEmpty &&
-      _equipmentPhotoDataUrl != null;
+      _equipmentPhotoDataUrl != null &&
+      // وقت البداية والنهاية إلزاميان (راصد يحتاجهما)، والنهاية بعد البداية.
+      _startAt != null &&
+      _endAt != null &&
+      !_endAt!.isBefore(_startAt!);
 
   Future<void> _pickPhoto(ImageSource source) async {
     try {
@@ -301,7 +305,7 @@ class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
                     children: [
                       Expanded(
                         child: _DateTimeField(
-                          label: 'بداية العمل (اختياري)',
+                          label: 'بداية العمل (إلزامي)',
                           value: _startAt,
                           formatter: _formatDateTime,
                           onTap: () => _pickDateTime(isStart: true),
@@ -310,7 +314,7 @@ class _SafetyPermitRequestScreenState extends State<SafetyPermitRequestScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: _DateTimeField(
-                          label: 'نهاية العمل (اختياري)',
+                          label: 'نهاية العمل (إلزامي)',
                           value: _endAt,
                           formatter: _formatDateTime,
                           onTap: () => _pickDateTime(isStart: false),
