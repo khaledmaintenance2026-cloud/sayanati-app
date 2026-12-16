@@ -64,8 +64,10 @@ dependencies:
   # تخزين رمز الدخول (JWT) بشكل مشفّر عبر Android Keystore / iOS Keychain
   # بدل SharedPreferences العادي (نص صريح غير مشفّر) — الرمز صالح لمدة ٣٠
   # يومًا فيستحق حماية أقوى من التخزين العادي (راجع lib/services/api_client.dart).
-  flutter_secure_storage: ^9.2.2
-  file_picker: ^11.0.3
+  flutter_secure_storage: ^10.0.0
+  # 13.x: نسخة 11 تستخدم Kotlin Gradle Plugin القديم فيفشل بناء الـAPK مع Flutter
+  # الحالي (Built-in Kotlin): "cannot find symbol FilePickerPlugin".
+  file_picker: ^13.6.3
 
 dev_dependencies:
   flutter_test:
