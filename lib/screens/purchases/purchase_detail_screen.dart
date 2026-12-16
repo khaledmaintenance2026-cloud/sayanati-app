@@ -200,7 +200,8 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
     final rows = <(String, String)>[
       (tr('description'), p.description),
       (tr('quantity'), '${pQty(p.quantity)} ${p.unit}'),
-      if (p.equipmentName != null) (tr('equipment'), p.equipmentName!),
+      if (p.itemKind != null) (tr('item_kind'), tr('kind_${p.itemKind}')),
+      if (p.equipmentName != null) (p.itemKind == 'machine_part' ? tr('machine') : tr('equipment'), p.equipmentName!),
       if (p.workOrderId != null) (tr('work_order'), '#${pNum(p.workOrderId!)}${p.workOrderDescription != null ? ' — ${p.workOrderDescription}' : ''}'),
       if (p.inventoryItemName != null) (tr('inventory_item'), p.inventoryItemName!),
       if (p.supplierName != null) (tr('supplier'), p.supplierName!),
