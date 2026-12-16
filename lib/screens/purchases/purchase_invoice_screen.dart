@@ -38,10 +38,10 @@ Future<String?> pickInvoiceFile(BuildContext context) async {
   Uint8List? bytes;
   String mime = 'application/pdf';
   if (source == 'pdf') {
-    final res = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp'], withData: true);
-    final f = (res == null || res.files.isEmpty) ? null : res.files.first;
+    // file_picker 13: pickFile يرجع ملفًا واحدًا (أو null عند الإلغاء) وتُقرأ بياناته بـ readAsBytes.
+    final f = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: const ['pdf', 'jpg', 'jpeg', 'png', 'webp']);
     if (f == null) return null;
-    bytes = f.bytes;
+    bytes = await f.readAsBytes();
     final ext = (f.extension ?? '').toLowerCase();
     mime = ext == 'pdf' ? 'application/pdf' : ext == 'png' ? 'image/png' : ext == 'webp' ? 'image/webp' : 'image/jpeg';
   } else {
