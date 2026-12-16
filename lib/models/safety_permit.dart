@@ -133,6 +133,11 @@ class SafetyPermit {
   final DateTime? startAt;
   final DateTime? endAt;
 
+  /// وقت سريان التصريح كما كتبه راصد (بتوقيت السعودية، 12 ساعة، مثال
+  /// «17/12/2026 04:00 م») — يُعرض للمستخدم كما هو بلا أي تحويل.
+  final String? rasedValidFromText;
+  final String? rasedValidUntilText;
+
   final String requesterName; // من requested_by (اسم مقدّم الطلب وقت التقديم)
 
   /// ربط اختياري ببلاغ/أمر عمل صيانة قائم — إن وُجد بلاغ عند طلب التصريح.
@@ -176,6 +181,8 @@ class SafetyPermit {
     this.equipmentPhoto,
     this.startAt,
     this.endAt,
+    this.rasedValidFromText,
+    this.rasedValidUntilText,
     required this.requesterName,
     this.relatedWorkOrderId,
     this.relatedTask,
@@ -205,6 +212,8 @@ class SafetyPermit {
         equipmentPhoto: d['equipment_photo'] as String?,
         startAt: d['start_at'] != null ? DateTime.tryParse(d['start_at'] as String) : null,
         endAt: d['end_at'] != null ? DateTime.tryParse(d['end_at'] as String) : null,
+        rasedValidFromText: d['rased_valid_from_text'] as String?,
+        rasedValidUntilText: d['rased_valid_until_text'] as String?,
         requesterName: (d['requested_by'] as String?) ?? '',
         relatedWorkOrderId: d['related_work_order_id']?.toString(),
         relatedTask: d['related_work_order_id'] != null && d['wo_description'] != null

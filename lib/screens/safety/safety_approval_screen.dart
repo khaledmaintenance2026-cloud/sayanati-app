@@ -137,6 +137,10 @@ class _SafetyApprovalScreenState extends State<SafetyApprovalScreen> {
                     _InfoRow(label: 'بداية العمل', value: _formatDateTime(permit.startAt!)),
                   if (permit.endAt != null)
                     _InfoRow(label: 'نهاية العمل', value: _formatDateTime(permit.endAt!)),
+                  if (permit.rasedValidFromText != null && permit.rasedValidFromText!.isNotEmpty)
+                    _InfoRow(label: 'سريان التصريح من (راصد)', value: permit.rasedValidFromText!),
+                  if (permit.rasedValidUntilText != null && permit.rasedValidUntilText!.isNotEmpty)
+                    _InfoRow(label: 'سريان التصريح إلى (راصد)', value: permit.rasedValidUntilText!),
                   if (permit.equipmentPhoto != null) ...[
                     const SizedBox(height: 4),
                     const Align(

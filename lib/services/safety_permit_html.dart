@@ -1,3 +1,5 @@
+import 'dart:convert' show htmlEscape;
+
 import '../models/safety_permit.dart';
 import 'arabic_format.dart';
 
@@ -108,6 +110,8 @@ String buildSafetyPermitHtml(SafetyPermit permit) {
     ${row('تاريخ ووقت التقديم', ArabicFormat.dateTime(permit.requestedAt))}
     ${permit.startAt != null ? row('بداية العمل', ArabicFormat.dateTime(permit.startAt!)) : ''}
     ${permit.endAt != null ? row('نهاية العمل', ArabicFormat.dateTime(permit.endAt!)) : ''}
+    ${permit.rasedValidFromText != null && permit.rasedValidFromText!.isNotEmpty ? row('سريان التصريح من (راصد)', htmlEscape.convert(permit.rasedValidFromText!)) : ''}
+    ${permit.rasedValidUntilText != null && permit.rasedValidUntilText!.isNotEmpty ? row('سريان التصريح إلى (راصد)', htmlEscape.convert(permit.rasedValidUntilText!)) : ''}
     ${permit.responsiblePhone != null && permit.responsiblePhone!.isNotEmpty ? row('جوال المسؤول', permit.responsiblePhone!) : ''}
     ${permit.equipmentUsed != null && permit.equipmentUsed!.isNotEmpty ? row('المعدات/الأدوات المستخدمة', permit.equipmentUsed!) : ''}
     ${permit.relatedWorkOrderId != null ? row('مرتبط بأمر عمل رقم', '#${permit.relatedWorkOrderId}') : ''}
