@@ -24,8 +24,13 @@ const Color kDelayedBg = Color(0xFFFDECEC);
 const Color kNoInvoiceBg = Color(0xFF353C47);
 const Color kNoInvoiceRed = Color(0xFFFF6B6B);
 
+/// لون عمود «بانتظار الاعتماد» (2026-12-17).
+const Color kPendingColor = Color(0xFF6D28D9);
+
 Color statusColor(String status) {
   switch (status) {
+    case kPendingColumn:
+      return kPendingColor;
     case 'ordered':
       return const Color(0xFFB45309);
     case 'arrived':
@@ -96,7 +101,7 @@ class PurchasesBoard extends StatefulWidget {
 
 class PurchasesBoardState extends State<PurchasesBoard> {
   final _service = PurchasesService.instance;
-  Map<String, List<PurchaseRequest>> _columns = {for (final s in kPurchaseStatuses) s: <PurchaseRequest>[]};
+  Map<String, List<PurchaseRequest>> _columns = {for (final s in kBoardColumns) s: <PurchaseRequest>[]};
   PurchasesMeta? _meta;
   bool _loading = true;
   String? _error;
@@ -160,6 +165,10 @@ class PurchasesBoardState extends State<PurchasesBoard> {
   Future<void> moveCard(PurchaseRequest card, String to, {String? beforeId}) async {
     final meta = _meta;
     if (meta == null || !meta.canMove) return;
+    if (card.awaitingApproval) {
+      _say(tr('needs_approval_first'));
+      return;
+    }
     if (card.status == to && beforeId == null) return;
     final dir = kPurchaseStatuses.indexOf(to) - kPurchaseStatuses.indexOf(card.status);
     if (dir < 0 && !meta.canManage) {
@@ -176,7 +185,7 @@ class PurchasesBoardState extends State<PurchasesBoard> {
     final previous = _columns.map((k, v) => MapEntry(k, List<PurchaseRequest>.from(v)));
     setState(() {
       _busy.add(card.id);
-      _columns[card.status]!.removeWhere((c) => c.id == card.id);
+      _columns[card.boardColumn]!.removeWhere((c) => c.id == card.id);
       final target = _columns[to]!;
       final idx = beforeId == null ? 0 : target.indexWhere((c) => c.id == beforeId);
       target.insert(idx < 0 ? 0 : idx, card);
@@ -309,12 +318,13 @@ class PurchasesBoardState extends State<PurchasesBoard> {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        // على شاشة عريضة تتسع الأعمدة الأربعة معًا، وعلى الجوال تتمرر أفقيًا.
-        const minWidth = 270.0;
-        final fits = constraints.maxWidth >= minWidth * 4 + 30;
-        final colWidth = fits ? (constraints.maxWidth - 30) / 4 : minWidth;
+        // على شاشة عريضة تتسع الأعمدة الخمسة معًا، وعلى الجوال تتمرر أفقيًا.
+        const minWidth = 250.0;
+        final n = kBoardColumns.length;
+        final fits = constraints.maxWidth >= minWidth * n + 10 * (n - 1);
+        final colWidth = fits ? (constraints.maxWidth - 10 * (n - 1)) / n : minWidth;
         final columns = [
-          for (final s in kPurchaseStatuses)
+          for (final s in kBoardColumns)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 10),
               child: SizedBox(width: colWidth, child: _column(s)),
@@ -337,7 +347,7 @@ class PurchasesBoardState extends State<PurchasesBoard> {
     if (_awaitingInvoiceOnly) cards = cards.where((c) => _invoiceStatus[c.id] == 'missing').toList();
     final canMove = _meta?.canMove == true;
     return DragTarget<PurchaseRequest>(
-      onWillAcceptWithDetails: (d) => canMove && d.data.status != status,
+      onWillAcceptWithDetails: (d) => canMove && status != kPendingColumn && d.data.boardColumn != status,
       onAcceptWithDetails: (d) => moveCard(d.data, status),
       builder: (context, candidate, _) {
         final highlight = candidate.isNotEmpty;
@@ -390,13 +400,23 @@ class PurchasesBoardState extends State<PurchasesBoard> {
   }
 
   Widget _draggableCard(PurchaseRequest card) {
-    final canMove = _meta?.canMove == true && !_busy.contains(card.id);
+    // الطلب بانتظار الاعتماد لا يُسحب: يعتمده عبدالإله أو محمد من الكرت أولًا.
+    final canMove = _meta?.canMove == true && !_busy.contains(card.id) && !card.awaitingApproval;
+    final canApprove = _meta?.canApprove == true && card.awaitingApproval && !_busy.contains(card.id);
+    Future<void> decide(bool approve) async {
+      setState(() => _busy.add(card.id));
+      final done = await approveOrRejectPurchase(context, card, approve: approve);
+      if (mounted) setState(() => _busy.remove(card.id));
+      if (done) reload(silent: true);
+    }
     final face = PurchaseCard(
       card: card,
       busy: _busy.contains(card.id),
       invoiceStatus: _invoiceStatus[card.id],
       onTap: () => _openDetails(card),
       onMoveMenu: canMove ? () => _showMoveMenu(card) : null,
+      onApprove: canApprove ? () => decide(true) : null,
+      onReject: canApprove ? () => decide(false) : null,
     );
     if (!canMove) return face;
     final feedback = Material(
@@ -470,8 +490,11 @@ class PurchaseCard extends StatelessWidget {
   final VoidCallback? onMoveMenu;
   /// حالة الفاتورة: missing (غامق) | review | approved | null (لا تنطبق).
   final String? invoiceStatus;
+  /// زرّا الاعتماد والرفض على الكرت (للمعتمدين فقط، والطلب بانتظار الاعتماد).
+  final VoidCallback? onApprove;
+  final VoidCallback? onReject;
 
-  const PurchaseCard({super.key, required this.card, this.busy = false, this.elevated = false, this.onTap, this.onMoveMenu, this.invoiceStatus});
+  const PurchaseCard({super.key, required this.card, this.busy = false, this.elevated = false, this.onTap, this.onMoveMenu, this.invoiceStatus, this.onApprove, this.onReject});
 
   @override
   Widget build(BuildContext context) {
@@ -538,6 +561,9 @@ class PurchaseCard extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
+                  if (card.awaitingApproval) _Tag(text: tr('awaiting_approval'), color: kPendingColor, icon: Icons.hourglass_top),
+                  if (card.approvedByName != null && card.status == 'requested')
+                    _Tag(text: '${tr('pr_approved_by')} ${card.approvedByName}', color: AppColors.successText, icon: Icons.verified_outlined),
                   if (dark) _Tag(text: tr('invoice_missing'), color: const Color(0xFFFFD27A), icon: Icons.receipt_long_outlined, onDark: true),
                   if (invoiceStatus == 'review') _Tag(text: tr('invoice_review'), color: const Color(0xFFB45309), icon: Icons.receipt_long_outlined),
                   if (delayed) _Tag(text: delayedLabel(card.daysInColumn), color: red, icon: Icons.schedule, onDark: dark),
@@ -565,6 +591,32 @@ class PurchaseCard extends StatelessWidget {
                   ],
                 ],
               ),
+              if (onApprove != null || onReject != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    if (onApprove != null)
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: onApprove,
+                          style: FilledButton.styleFrom(backgroundColor: AppColors.successText, visualDensity: VisualDensity.compact),
+                          icon: const Icon(Icons.check, size: 16),
+                          label: Text(tr('pr_approve')),
+                        ),
+                      ),
+                    const SizedBox(width: 8),
+                    if (onReject != null)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: onReject,
+                          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC62828), visualDensity: VisualDensity.compact),
+                          icon: const Icon(Icons.close, size: 16),
+                          label: Text(tr('pr_reject')),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

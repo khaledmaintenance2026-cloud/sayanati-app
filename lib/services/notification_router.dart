@@ -59,7 +59,7 @@ bool notificationHasTarget(String? eventType) {
 }
 
 // إشعارات قسم المشتريات (السيرفر: services/purchaseNotifications.js) — refId = رقم الطلب.
-const Set<String> _purchaseEvents = {'purchase_created', 'purchase_moved'};
+const Set<String> _purchaseEvents = {'purchase_created', 'purchase_moved', 'purchase_approved'};
 
 /// يفتح الشاشة المناسبة لإشعار ضغط عليه المستخدم:
 ///  - أوامر العمل: شاشة التعيين / الإنجاز / التقرير حسب حالة أمر العمل (نفس ما

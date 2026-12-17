@@ -6,6 +6,11 @@ import '../../services/constants.dart';
 /// أعمدة لوحة المشتريات بالترتيب (نفس قيم status على السيرفر — routes/purchases.js).
 const List<String> kPurchaseStatuses = ['requested', 'ordered', 'arrived', 'verified'];
 
+/// عمود اللوحة الأول (طلب خالد 2026-12-17): طلبات «مشتريات مطلوبة» التي لم يعتمدها
+/// عبدالإله أو محمد بعد. ليس حالة في السيرفر (status يبقى requested)، بل approved_at فارغ.
+const String kPendingColumn = 'pending';
+const List<String> kBoardColumns = [kPendingColumn, ...kPurchaseStatuses];
+
 double _d(dynamic v, [double fallback = 0]) {
   if (v == null) return fallback;
   if (v is num) return v.toDouble();
@@ -63,6 +68,14 @@ class PurchaseRequest {
   final DateTime? orderedAt;
   final DateTime? arrivedAt;
   final DateTime? verifiedAt;
+  /// اعتماد الطلب (2026-12-17). [awaitingApproval] صحيح فقط لو السيرفر يدعم الاعتماد
+  /// (يرسل approved_at) والطلب في «مشتريات مطلوبة» ولم يُعتمد بعد.
+  final DateTime? approvedAt;
+  final String? approvedByName;
+  final bool awaitingApproval;
+
+  /// العمود الذي يظهر فيه الكرت في اللوحة.
+  String get boardColumn => awaitingApproval ? kPendingColumn : status;
 
   PurchaseRequest({
     required this.id,
@@ -95,6 +108,9 @@ class PurchaseRequest {
     required this.orderedAt,
     required this.arrivedAt,
     required this.verifiedAt,
+    this.approvedAt,
+    this.approvedByName,
+    this.awaitingApproval = false,
   });
 
   /// متى دخل الكرت عموده الحالي.
@@ -149,6 +165,9 @@ class PurchaseRequest {
         orderedAt: _dt(d['ordered_at']),
         arrivedAt: _dt(d['arrived_at']),
         verifiedAt: _dt(d['verified_at']),
+        approvedAt: _dt(d['approved_at']),
+        approvedByName: _s(d['approved_by_name']),
+        awaitingApproval: d.containsKey('approved_at') && d['approved_at'] == null && (_s(d['status']) ?? 'requested') == 'requested',
       );
 }
 
@@ -195,6 +214,8 @@ class PurchasesMeta {
   /// تعديل/حذف الطلب: الإدارة + قسم المشتريات (طلب خالد 2026-12-14). سيرفر أقدم لا يرسلهما → canManage.
   final bool canEdit;
   final bool canDelete;
+  /// اعتماد الطلب قبل طلب القطعة: عبدالإله هائل ومحمد صلاح (إعداد purchase_approver_user_ids).
+  final bool canApprove;
   final List<PurchaseOption> suppliers;
   final List<PurchaseOption> workOrders;
   final List<PurchaseOption> inventoryItems;
@@ -208,6 +229,7 @@ class PurchasesMeta {
     required this.canManage,
     required this.canEdit,
     required this.canDelete,
+    this.canApprove = false,
     required this.suppliers,
     required this.workOrders,
     required this.inventoryItems,
@@ -233,6 +255,7 @@ class PurchasesMeta {
       canManage: p['canManage'] == true,
       canEdit: (p['canEdit'] ?? p['canManage']) == true,
       canDelete: (p['canDelete'] ?? p['canManage']) == true,
+      canApprove: p['canApprove'] == true,
       suppliers: list('suppliers').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
       workOrders: wos,
       inventoryItems: list('inventoryItems').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
@@ -299,13 +322,15 @@ class PurchasesService {
     if (priority != null) query['priority'] = priority;
     if (workOrderId != null) query['work_order_id'] = workOrderId;
     final data = await _api.get('/purchases', query: query.isEmpty ? null : query);
-    final out = {for (final s in kPurchaseStatuses) s: <PurchaseRequest>[]};
+    final out = {for (final s in kBoardColumns) s: <PurchaseRequest>[]};
     final cols = (data is Map && data['columns'] is List) ? data['columns'] as List : const [];
     for (final c in cols.whereType<Map<String, dynamic>>()) {
       final status = c['status']?.toString();
       if (status == null || !out.containsKey(status)) continue;
       final cards = (c['cards'] is List) ? c['cards'] as List : const [];
-      out[status] = cards.whereType<Map<String, dynamic>>().map(PurchaseRequest.fromApi).toList();
+      for (final card in cards.whereType<Map<String, dynamic>>().map(PurchaseRequest.fromApi)) {
+        out[card.boardColumn]!.add(card);
+      }
     }
     return out;
   }
@@ -332,6 +357,15 @@ class PurchasesService {
   Future<PurchaseRequest> move(String id, Map<String, dynamic> body) async {
     final data = await _api.patch('/purchases/$id/move', body) as Map<String, dynamic>;
     return PurchaseRequest.fromApi(data['purchase'] as Map<String, dynamic>);
+  }
+
+  Future<PurchaseRequest> approve(String id, {String? note}) async {
+    final data = await _api.post('/purchases/$id/approve', {if (note != null && note.trim().isNotEmpty) 'note': note.trim()}) as Map<String, dynamic>;
+    return PurchaseRequest.fromApi(data['purchase'] as Map<String, dynamic>);
+  }
+
+  Future<void> reject(String id, String note) async {
+    await _api.post('/purchases/$id/reject', {'note': note});
   }
 
   Future<void> remove(String id) async {

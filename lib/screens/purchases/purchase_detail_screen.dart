@@ -7,7 +7,7 @@ import 'purchase_form_screen.dart';
 import 'purchase_invoice_screen.dart';
 import 'purchase_invoices_service.dart';
 import 'purchase_move_dialogs.dart';
-import 'purchases_board.dart' show statusColor, kPurchasesColor;
+import 'purchases_board.dart' show statusColor, kPurchasesColor, kPendingColor;
 import 'purchases_service.dart';
 import 'purchases_strings.dart';
 
@@ -152,7 +152,8 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                   ],
                   _infoCard(p),
                   const SizedBox(height: 14),
-                  if (meta != null && meta.canMove) _actions(p, meta),
+                  if (meta != null && meta.canApprove && p.awaitingApproval) _approvalActions(p),
+                  if (meta != null && meta.canMove && !p.awaitingApproval) _actions(p, meta),
                   if (_canInvoices && p.status != 'requested') ...[
                     const SizedBox(height: 18),
                     PurchaseInvoicesSection(key: ValueKey('inv-${p.id}-${p.status}'), requestId: p.id, requestStatus: p.status, onChanged: _load),
@@ -180,6 +181,8 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
           children: [
             _pill('#${pNum(p.id)}', AppColors.textSecondary),
             _pill(statusLabel(p.status), color),
+            if (p.awaitingApproval) _pill(tr('awaiting_approval'), kPendingColor),
+            if (p.approvedByName != null) _pill('${tr('pr_approved_by')} ${p.approvedByName}', AppColors.successText),
             if (p.result != null) _pill(tr(p.result!), p.result == 'passed' ? AppColors.successText : const Color(0xFFC62828)),
             if (p.isUrgent) _pill(tr('urgent'), const Color(0xFFC62828)),
             if (p.overdue) _pill(tr('overdue'), const Color(0xFFB45309)),
@@ -231,6 +234,36 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
         ],
       ),
     );
+  }
+
+  /// اعتماد الطلب أو رفضه (عبدالإله أو محمد) — قبل أن يُطلب من ورشة التصنيع.
+  Widget _approvalActions(PurchaseRequest p) {
+    Future<void> decide(bool approve) async {
+      setState(() => _busy = true);
+      final done = await approveOrRejectPurchase(context, p, approve: approve);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (!done) return;
+      if (approve) {
+        await _load();
+      } else {
+        Navigator.of(context).pop(true);
+      }
+    }
+    return Wrap(spacing: 10, runSpacing: 8, children: [
+      FilledButton.icon(
+        onPressed: _busy ? null : () => decide(true),
+        style: FilledButton.styleFrom(backgroundColor: AppColors.successText),
+        icon: const Icon(Icons.check, size: 18),
+        label: Text(tr('pr_approve')),
+      ),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : () => decide(false),
+        style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC62828)),
+        icon: const Icon(Icons.close, size: 18),
+        label: Text(tr('pr_reject')),
+      ),
+    ]);
   }
 
   Widget _actions(PurchaseRequest p, PurchasesMeta meta) {
