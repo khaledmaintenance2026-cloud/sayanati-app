@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/api_client.dart';
 import '../../theme/app_theme.dart';
 import 'purchases_service.dart';
 import 'purchases_strings.dart';
@@ -311,5 +312,65 @@ class _VerifyDialogState extends State<_VerifyDialog> {
         ),
       ),
     );
+  }
+}
+
+/// اعتماد الطلب أو رفضه (طلب خالد 2026-12-17: عبدالإله هائل أو محمد صلاح، يكفي واحد).
+/// الاعتماد بملاحظة اختيارية، والرفض بسبب إلزامي (يحذف الطلب من اللوحة ويبلغ رافعه).
+/// يرجع true لو تم.
+Future<bool> approveOrRejectPurchase(BuildContext context, PurchaseRequest card, {required bool approve}) async {
+  final ctrl = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => Directionality(
+      textDirection: PurchasesLang.direction,
+      child: StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(approve ? tr('pr_approve') : tr('pr_reject')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('${card.title} — ${approve ? tr('pr_approve_confirm') : tr('pr_reject_confirm')}', style: const TextStyle(fontSize: 13.5)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                autofocus: !approve,
+                maxLines: 2,
+                onChanged: (_) => setLocal(() {}),
+                decoration: InputDecoration(labelText: approve ? tr('pr_approve_note') : tr('pr_reject_reason'), border: const OutlineInputBorder()),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(tr('cancel'))),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: approve ? AppColors.successText : const Color(0xFFC62828)),
+              onPressed: approve || ctrl.text.trim().isNotEmpty ? () => Navigator.of(ctx).pop(true) : null,
+              child: Text(approve ? tr('pr_approve') : tr('pr_reject')),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  final note = ctrl.text.trim();
+  ctrl.dispose();
+  if (ok != true || !context.mounted) return false;
+  try {
+    if (approve) {
+      await PurchasesService.instance.approve(card.id, note: note);
+    } else {
+      await PurchasesService.instance.reject(card.id, note);
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(approve ? tr('pr_approved_ok') : tr('pr_rejected_ok'))));
+    }
+    return true;
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : e.toString())));
+    }
+    return false;
   }
 }
