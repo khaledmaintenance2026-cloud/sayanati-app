@@ -15,6 +15,7 @@ import '../../services/auth_service.dart';
 import '../../services/constants.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'part_request_form_screen.dart';
 
 /// قسم "المخزون والقطع" — تبويب مستقل بالتنقل السفلي (فُصل عن لوحة الصيانة
 /// لاحقًا، راجع inventory_dashboard_screen.dart وmain.dart)، وليس تبويبًا
@@ -382,6 +383,7 @@ class _InventorySectionState extends State<InventorySection> {
           onIssue: () => _confirmIssue(context, state.partRequests[i]),
           onReturn: () => _confirmReturn(context, state.partRequests[i]),
           onCancel: () => _confirmCancelRequest(context, state.partRequests[i]),
+          onToPurchase: () => _confirmToPurchase(context, state.partRequests[i]),
         ),
       ),
     );
@@ -862,6 +864,57 @@ class _InventorySectionState extends State<InventorySection> {
     }
   }
 
+  /// القطعة غير متوفرة بالمخزون: أمين المخزون يحوّل الطلب لطلب مشتريات يمر
+  /// على اعتماد المشتريات ثم لوحة المشتريات (طلب خالد 2026-12-17).
+  Future<void> _confirmToPurchase(BuildContext context, PartRequest request) async {
+    final appState = context.read<AppState>();
+    final noteCtrl = TextEditingController();
+    bool urgent = false;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('القطعة غير متوفرة؟'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('سيُنشأ طلب مشتريات لـ"${request.itemName}" (الكمية: ${ArabicFormat.number(request.quantity)}) ويمر على اعتماد المشتريات. يصل الجروب وصاحب الطلب إشعار.'),
+              const SizedBox(height: 10),
+              TextField(controller: noteCtrl, maxLines: 2, decoration: const InputDecoration(hintText: 'ملاحظة للمشتريات (اختياري)')),
+              CheckboxListTile(
+                value: urgent,
+                onChanged: (v) => setD(() => urgent = v ?? false),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('عاجل', style: TextStyle(fontSize: 13)),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('تراجع')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('تحويل للمشتريات')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      final purchaseId = await appState.sendPartRequestToPurchase(
+        request.id,
+        note: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
+        urgent: urgent,
+      );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تم التحويل لطلب مشتريات #$purchaseId')));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذّر التحويل للمشتريات: $e')));
+      }
+    }
+  }
+
   Future<void> _confirmCancelRequest(BuildContext context, PartRequest request) async {
     final appState = context.read<AppState>();
     final ok = await showDialog<bool>(
@@ -1320,19 +1373,27 @@ class _InventorySectionState extends State<InventorySection> {
 /// [openPartRequestSheetInApp] لو احتجنا الرجوع إليه.
 const String kReferencePartsRequestUrl = 'https://ref.almas2.com/#/orders';
 
+///
+/// طلب خالد 2026-12-17: الزر صار يفتح استمارة طلب قطعة داخل التطبيق
+/// ([PartRequestFormScreen]) مربوطة بالبلاغ، تصل لجروب الصيانة ولأمين المخزون،
+/// وكتالوج المرجع صار رابطًا داخل الاستمارة فقط.
 Future<void> openPartRequestSheet(
   BuildContext context, {
   InventoryItem? preselected,
   MaintenanceReport? preselectedWorkOrder,
 }) async {
-  final ok = await launchUrl(
-    Uri.parse(kReferencePartsRequestUrl),
-    mode: LaunchMode.externalApplication,
-    webOnlyWindowName: '_blank',
+  final sent = await Navigator.of(context).push<bool>(
+    MaterialPageRoute(
+      builder: (_) => PartRequestFormScreen(
+        preselected: preselected,
+        workOrder: preselectedWorkOrder,
+        catalogUrl: kReferencePartsRequestUrl,
+      ),
+    ),
   );
-  if (!ok && context.mounted) {
+  if (sent == true && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تعذّر فتح صفحة طلب القطع: ref.almas2.com/#/orders')),
+      const SnackBar(content: Text('تم إرسال طلب القطعة لجروب الصيانة وأمين المخزون')),
     );
   }
 }
@@ -1611,6 +1672,7 @@ class _PartRequestCard extends StatelessWidget {
   final VoidCallback onIssue;
   final VoidCallback onReturn;
   final VoidCallback onCancel;
+  final VoidCallback onToPurchase;
 
   const _PartRequestCard({
     required this.request,
@@ -1621,6 +1683,7 @@ class _PartRequestCard extends StatelessWidget {
     required this.onIssue,
     required this.onReturn,
     required this.onCancel,
+    required this.onToPurchase,
   });
 
   @override
@@ -1648,7 +1711,26 @@ class _PartRequestCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text('الطالب: ${request.requestedBy}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-          if (request.workOrderDescription != null) Text('مرتبط بـ: ${request.workOrderDescription}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          if (request.workOrderId != null)
+            Text(
+              'البلاغ #${request.workOrderId}${request.workOrderWhere.isEmpty ? '' : ' — ${request.workOrderWhere}'}${request.workOrderDescription == null ? '' : ': ${request.workOrderDescription}'}',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          if (request.purchaseRequestId != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.add_shopping_cart_outlined, size: 16, color: Color(0xFF0E7490)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'في المشتريات #${request.purchaseRequestId} — ${request.purchaseStageLabel}',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF0E7490)),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (request.notes != null && request.notes!.isNotEmpty) Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(request.notes!, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
@@ -1669,6 +1751,16 @@ class _PartRequestCard extends StatelessWidget {
                       label: const Text('رفع التصميم'),
                     ),
                   ),
+                if (request.status == PartRequestStatus.pendingIssue && canManage && request.purchaseRequestId == null) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: onToPurchase,
+                      icon: const Icon(Icons.add_shopping_cart_outlined, size: 16),
+                      label: const Text('غير متوفرة: للمشتريات'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 if (request.status == PartRequestStatus.pendingIssue && canManage)
                   Expanded(
                     child: ElevatedButton.icon(

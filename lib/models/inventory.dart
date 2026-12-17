@@ -179,6 +179,15 @@ class PartRequest {
   final DateTime? returnedAt;
   final String? returnNotes;
 
+  // بيانات البلاغ (الخط والماكينة) وطلب المشتريات المحوّل إليه (2026-12-17).
+  final String? lineName;
+  final String? equipmentName;
+  final String? purchaseRequestId;
+  final String? purchaseStatus;
+  final String? purchaseResult;
+  final bool purchaseApproved;
+  final String? sentToPurchaseBy;
+
   const PartRequest({
     required this.id,
     this.itemId,
@@ -200,7 +209,34 @@ class PartRequest {
     this.issuedAt,
     this.returnedAt,
     this.returnNotes,
+    this.lineName,
+    this.equipmentName,
+    this.purchaseRequestId,
+    this.purchaseStatus,
+    this.purchaseResult,
+    this.purchaseApproved = false,
+    this.sentToPurchaseBy,
   });
+
+  String get workOrderWhere => [lineName, equipmentName].whereType<String>().where((s) => s.trim().isNotEmpty).join(' — ');
+
+  /// مرحلة طلب المشتريات المحوّل بنص عربي (أعمدة لوحة المشتريات + الاعتماد).
+  String get purchaseStageLabel {
+    switch (purchaseStatus) {
+      case 'requested':
+        return purchaseApproved ? 'معتمد، بانتظار الطلب من المورّد' : 'بانتظار اعتماد المشتريات';
+      case 'ordered':
+        return 'تم الطلب من المورّد';
+      case 'arrived':
+        return 'وصلت لورشة الصيانة';
+      case 'verified':
+        return purchaseResult == 'rejected' ? 'تم التحقق: مرفوضة' : 'تم التحقق: جاهزة للصرف';
+      case null:
+        return 'حُذف من المشتريات';
+      default:
+        return purchaseStatus!;
+    }
+  }
 
   factory PartRequest.fromApi(Map<String, dynamic> d) => PartRequest(
         id: d['id'].toString(),
@@ -223,5 +259,12 @@ class PartRequest {
         issuedAt: d['issued_at'] == null ? null : DateTime.tryParse(d['issued_at'].toString()),
         returnedAt: d['returned_at'] == null ? null : DateTime.tryParse(d['returned_at'].toString()),
         returnNotes: d['return_notes'] as String?,
+        lineName: d['line_name_wo'] as String?,
+        equipmentName: d['equipment_name_wo'] as String?,
+        purchaseRequestId: d['purchase_request_id']?.toString(),
+        purchaseStatus: d['purchase_status'] as String?,
+        purchaseResult: d['purchase_result'] as String?,
+        purchaseApproved: d['purchase_approved_at'] != null,
+        sentToPurchaseBy: d['sent_to_purchase_by'] as String?,
       );
 }

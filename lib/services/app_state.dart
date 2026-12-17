@@ -720,6 +720,19 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// أمين المخزون: القطعة غير متوفرة ← طلب مشتريات (يمر على الاعتماد). يرجع رقم طلب المشتريات.
+  Future<String> sendPartRequestToPurchase(String id, {String? note, bool urgent = false}) async {
+    final data = await _api.post('/inventory/part-requests/$id/to-purchase', {
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      'priority': urgent ? 'urgent' : 'normal',
+    });
+    final updated = PartRequest.fromApi(data['partRequest'] as Map<String, dynamic>);
+    final i = partRequests.indexWhere((p) => p.id == id);
+    if (i != -1) partRequests[i] = updated;
+    notifyListeners();
+    return data['purchaseRequestId'].toString();
+  }
+
   Future<void> cancelPartRequest(String id) async {
     await _api.delete('/inventory/part-requests/$id');
     partRequests.removeWhere((p) => p.id == id);
