@@ -309,6 +309,8 @@ class _InventorySectionState extends State<InventorySection> {
                       const SizedBox(height: 4),
                       Text(
                         [
+                          if (item.nameEn != null) item.nameEn!,
+                          if (item.partNo != null) '#${item.partNo}',
                           if (item.category != null && item.category!.isNotEmpty) item.category!,
                           '${ArabicFormat.number(item.quantity)} ${item.unit}',
                         ].join(' — '),
@@ -401,6 +403,9 @@ class _InventorySectionState extends State<InventorySection> {
     final quantityCtrl = TextEditingController(text: (existing?.quantity ?? 0).toString());
     final minQuantityCtrl = TextEditingController(text: existing?.minQuantity?.toString() ?? '');
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+    final nameEnCtrl = TextEditingController(text: existing?.nameEn ?? '');
+    final partNoCtrl = TextEditingController(text: existing?.partNo ?? '');
+    final makerCtrl = TextEditingController(text: existing?.maker ?? '');
     String? supplierId = existing?.supplierId;
     String? siteId = existing?.siteId;
     bool submitting = false;
@@ -502,6 +507,18 @@ class _InventorySectionState extends State<InventorySection> {
                   const Align(alignment: Alignment.centerRight, child: Text('اسم الصنف', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                   const SizedBox(height: 6),
                   TextField(controller: nameCtrl, decoration: _fieldDecoration(hint: 'مثال: سير ناقل ٥ سم'), onChanged: (_) => setSheetState(() {})),
+                  const SizedBox(height: 12),
+                  const Align(alignment: Alignment.centerRight, child: Text('الاسم بالإنجليزي (اختياري)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                  const SizedBox(height: 6),
+                  TextField(controller: nameEnCtrl, textDirection: TextDirection.ltr, decoration: _fieldDecoration(hint: 'e.g. Conveyor belt 5 cm')),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(child: TextField(controller: partNoCtrl, textDirection: TextDirection.ltr, decoration: _fieldDecoration(hint: 'رقم القطعة Part No.'))),
+                      const SizedBox(width: 8),
+                      Expanded(child: TextField(controller: makerCtrl, decoration: _fieldDecoration(hint: 'الشركة المصنعة'))),
+                    ],
+                  ),
                   const SizedBox(height: 12),
                   const Align(alignment: Alignment.centerRight, child: Text('الفئة (اختياري)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                   const SizedBox(height: 6),
@@ -619,6 +636,9 @@ class _InventorySectionState extends State<InventorySection> {
                                         supplierId: supplierId,
                                         siteId: siteId,
                                         imageDataUrl: photoDataUrl,
+                                        nameEn: nameEnCtrl.text.trim(),
+                                        partNo: partNoCtrl.text.trim(),
+                                        maker: makerCtrl.text.trim(),
                                       );
                                     } else {
                                       await appState.updateInventoryItem(
@@ -632,6 +652,9 @@ class _InventorySectionState extends State<InventorySection> {
                                         supplierId: supplierId,
                                         siteId: siteId,
                                         imageDataUrl: photoDataUrl,
+                                        nameEn: nameEnCtrl.text.trim(),
+                                        partNo: partNoCtrl.text.trim(),
+                                        maker: makerCtrl.text.trim(),
                                         removeImage: removePhoto,
                                       );
                                     }

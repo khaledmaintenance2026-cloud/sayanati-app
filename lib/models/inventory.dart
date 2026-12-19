@@ -18,6 +18,10 @@ class InventoryItem {
   final String? siteName;
   /// مسار صورة الصنف على السيرفر (مثل /uploads/inventory/xxx.jpg) — اجمعه مع kApiOrigin.
   final String? imagePath;
+  /// الاسم بالإنجليزي ورقم القطعة والشركة المصنعة (طلب خالد 2026-12-19: التسمية عربي + إنجليزي).
+  final String? nameEn;
+  final String? partNo;
+  final String? maker;
 
   const InventoryItem({
     required this.id,
@@ -32,7 +36,13 @@ class InventoryItem {
     this.siteId,
     this.siteName,
     this.imagePath,
+    this.nameEn,
+    this.partNo,
+    this.maker,
   });
+
+  /// نص البحث: العربي والإنجليزي ورقم القطعة والشركة والفئة.
+  String get searchText => [name, nameEn, partNo, maker, category].whereType<String>().join(' ');
 
   /// منخفض — الكمية المتوفرة عند أو تحت الحد الأدنى المحدَّد (لو حُدِّد أصلًا).
   bool get isLow => minQuantity != null && quantity <= minQuantity!;
@@ -50,7 +60,15 @@ class InventoryItem {
         siteId: d['site_id']?.toString(),
         siteName: d['site_name'] as String?,
         imagePath: d['image_path'] as String?,
+        nameEn: _blank(d['name_en']),
+        partNo: _blank(d['part_no']),
+        maker: _blank(d['maker']),
       );
+}
+
+String? _blank(dynamic v) {
+  final s = v?.toString().trim() ?? '';
+  return s.isEmpty ? null : s;
 }
 
 /// حركة واحدة في سجل حركات المخزون [InventoryMovement] — عرض للمراجعة

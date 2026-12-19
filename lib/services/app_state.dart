@@ -615,10 +615,16 @@ class AppState extends ChangeNotifier {
     String? supplierId,
     String? siteId,
     String? imageDataUrl,
+    String? nameEn,
+    String? partNo,
+    String? maker,
   }) async {
     final data = await _api.post('/inventory/items', {
       if (imageDataUrl != null) 'image': imageDataUrl,
       'name': name,
+      if (nameEn != null) 'nameEn': nameEn,
+      if (partNo != null) 'partNo': partNo,
+      if (maker != null) 'maker': maker,
       'category': category,
       'unit': unit,
       'quantity': quantity,
@@ -644,11 +650,17 @@ class AppState extends ChangeNotifier {
     String? siteId,
     String? imageDataUrl,
     bool removeImage = false,
+    String? nameEn,
+    String? partNo,
+    String? maker,
   }) async {
     final data = await _api.patch('/inventory/items/$id', {
       if (imageDataUrl != null) 'image': imageDataUrl,
       if (removeImage) 'removeImage': true,
       'name': name,
+      if (nameEn != null) 'nameEn': nameEn,
+      if (partNo != null) 'partNo': partNo,
+      if (maker != null) 'maker': maker,
       'category': category,
       'unit': unit,
       'quantity': quantity,
@@ -706,9 +718,22 @@ class AppState extends ChangeNotifier {
     String? notes,
     bool needsDesign = false,
     List<String> photos = const [],
+    String? itemNameEn,
+    String? partNo,
+    String? maker,
+    String? model,
+    String? refPartId,
+    Map<String, dynamic>? ai,
   }) async {
+    String? t(String? v) => (v == null || v.trim().isEmpty) ? null : v.trim();
     final data = await _api.post('/inventory/part-requests', {
       if (photos.isNotEmpty) 'photos': photos,
+      if (t(itemNameEn) != null) 'itemNameEn': t(itemNameEn),
+      if (t(partNo) != null) 'partNo': t(partNo),
+      if (t(maker) != null) 'maker': t(maker),
+      if (t(model) != null) 'model': t(model),
+      if (refPartId != null) 'refPartId': refPartId,
+      if (ai != null) 'ai': ai,
       if (itemId != null) 'itemId': itemId,
       if (itemName != null && itemName.trim().isNotEmpty) 'itemName': itemName.trim(),
       'quantity': quantity,
@@ -720,6 +745,31 @@ class AppState extends ChangeNotifier {
     partRequests.insert(0, partRequest);
     _log('تم تقديم طلب قطعة جديد: ${partRequest.itemName}');
     notifyListeners();
+  }
+
+  /// هل التعرّف على القطعة بالصورة مفعّل على السيرفر (يحتاج مفتاح Claude في .env).
+  /// يُسأل مرة واحدة لكل تشغيل؛ أي خطأ = غير مفعّل فيختفي الزر.
+  bool? _partAiEnabled;
+  Future<bool> partAiEnabled() async {
+    if (_partAiEnabled != null) return _partAiEnabled!;
+    try {
+      final data = await _api.get('/inventory/parts/ai-status');
+      _partAiEnabled = data['enabled'] == true;
+    } catch (_) {
+      return false;
+    }
+    return _partAiEnabled!;
+  }
+
+  /// يرسل صورة القطعة (+ قائمة مختصرة من قطع الكتالوج) ويرجع اقتراح الذكاء:
+  /// name_ar, name_en, part_no, maker, model, specs, visual_desc, confidence,
+  /// inventory_item_id, ref_part_id, notes.
+  Future<Map<String, dynamic>> identifyPartByPhoto(String photoDataUrl, {List<Map<String, dynamic>> refParts = const []}) async {
+    final data = await _api.post('/inventory/parts/identify', {
+      'photo': photoDataUrl,
+      if (refParts.isNotEmpty) 'refParts': refParts,
+    });
+    return Map<String, dynamic>.from(data['suggestion'] as Map);
   }
 
   /// أمين المخزون: القطعة غير متوفرة ← طلب مشتريات (يمر على الاعتماد). يرجع رقم طلب المشتريات.
