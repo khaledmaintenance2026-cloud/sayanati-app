@@ -395,7 +395,7 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
             _label('القطعة', required: true),
             const SizedBox(height: 6),
             if (_aiBusy)
-              const InfoNote(text: 'جارٍ التعرّف على القطعة من الصورة… قد يأخذ حتى دقيقتين، وتقدر تكمل باقي الاستمارة.', color: AppColors.inventory, icon: Icons.auto_awesome)
+              const InfoNote(text: 'جارٍ التعرّف على القطعة من الصورة… قد يأخذ حتى دقيقتين (أو أكثر لو فيه صور قبلك)، وتقدر تكمل باقي الاستمارة.', color: AppColors.inventory, icon: Icons.auto_awesome)
             else if (_aiError != null)
               InfoNote(text: _aiError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
             if (_aiBusy || _aiError != null) const SizedBox(height: 8),
@@ -501,6 +501,15 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
             icon: const Icon(Icons.auto_awesome, size: 18),
             label: const Text('صوّر القطعة والذكاء يتعرّف عليها', style: TextStyle(fontWeight: FontWeight.w600)),
           ),
+          if (appState.partAiProvider == 'local') ...[
+            const SizedBox(height: 8),
+            const InfoNote(
+              text: 'تنبيه: التحليل بالصورة ياخذ من نص دقيقة إلى دقيقتين، والصور تتحلل وحدة بعد الثانية لو أكثر من فني أرسل بنفس الوقت. '
+                  'دقة أرقام القطع أقل، فراجع الاسم والرقم المقترح قبل إرسال الطلب.',
+              color: AppColors.warningText,
+              icon: Icons.info_outline,
+            ),
+          ],
           const SizedBox(height: 10),
         ],
         TextField(

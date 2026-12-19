@@ -750,12 +750,15 @@ class AppState extends ChangeNotifier {
   /// هل التعرّف على القطعة بالصورة مفعّل على السيرفر (يحتاج مفتاح Claude في .env).
   /// يُسأل مرة واحدة لكل تشغيل؛ أي خطأ = غير مفعّل فيختفي الزر.
   bool? _partAiEnabled;
+  /// claude أو local (الذكاء المحلي المجاني: أبطأ وأقل دقة في أرقام القطع).
+  String? partAiProvider;
   Future<bool> partAiEnabled() async {
     if (_partAiEnabled != null) return _partAiEnabled!;
     try {
       final data = await _api.get('/inventory/parts/ai-status');
       // available = Claude أو الذكاء المحلي المجاني على السيرفر.
       _partAiEnabled = data['available'] == true || data['enabled'] == true;
+      partAiProvider = data['provider']?.toString();
     } catch (_) {
       return false;
     }
