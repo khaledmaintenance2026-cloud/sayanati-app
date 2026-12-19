@@ -300,7 +300,7 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
       if (mounted) {
         setState(() {
           _aiBusy = false;
-          _aiError = '$e';
+          _aiError = '$e'.replaceFirst('Exception: ', '');
         });
       }
     }
@@ -395,7 +395,7 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
             _label('القطعة', required: true),
             const SizedBox(height: 6),
             if (_aiBusy)
-              const InfoNote(text: 'جارٍ التعرّف على القطعة من الصورة…', color: AppColors.inventory, icon: Icons.auto_awesome)
+              const InfoNote(text: 'جارٍ التعرّف على القطعة من الصورة… قد يأخذ حتى دقيقتين، وتقدر تكمل باقي الاستمارة.', color: AppColors.inventory, icon: Icons.auto_awesome)
             else if (_aiError != null)
               InfoNote(text: _aiError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
             if (_aiBusy || _aiError != null) const SizedBox(height: 8),

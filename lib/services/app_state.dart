@@ -754,7 +754,8 @@ class AppState extends ChangeNotifier {
     if (_partAiEnabled != null) return _partAiEnabled!;
     try {
       final data = await _api.get('/inventory/parts/ai-status');
-      _partAiEnabled = data['enabled'] == true;
+      // available = Claude أو الذكاء المحلي المجاني على السيرفر.
+      _partAiEnabled = data['available'] == true || data['enabled'] == true;
     } catch (_) {
       return false;
     }
@@ -764,12 +765,23 @@ class AppState extends ChangeNotifier {
   /// يرسل صورة القطعة (+ قائمة مختصرة من قطع الكتالوج) ويرجع اقتراح الذكاء:
   /// name_ar, name_en, part_no, maker, model, specs, visual_desc, confidence,
   /// inventory_item_id, ref_part_id, notes.
+  /// الذكاء المحلي قد يأخذ دقيقتين، فالسيرفر يرجع رقم مهمة ونسأل عنه كل ٣ ثوانٍ.
   Future<Map<String, dynamic>> identifyPartByPhoto(String photoDataUrl, {List<Map<String, dynamic>> refParts = const []}) async {
-    final data = await _api.post('/inventory/parts/identify', {
+    final start = await _api.post('/inventory/parts/identify', {
       'photo': photoDataUrl,
+      'async': true,
       if (refParts.isNotEmpty) 'refParts': refParts,
     });
-    return Map<String, dynamic>.from(data['suggestion'] as Map);
+    if (start['suggestion'] != null) return Map<String, dynamic>.from(start['suggestion'] as Map);
+    final jobId = start['jobId'].toString();
+    final until = DateTime.now().add(const Duration(minutes: 5));
+    while (DateTime.now().isBefore(until)) {
+      await Future.delayed(const Duration(seconds: 3));
+      final data = await _api.get('/inventory/parts/identify/$jobId');
+      if (data['status'] == 'done') return Map<String, dynamic>.from(data['suggestion'] as Map);
+      if (data['status'] == 'error') throw Exception(data['error'] ?? 'تعذّر التعرف على الصورة');
+    }
+    throw Exception('الذكاء تأخر كثيرًا، أعد المحاولة أو اكتب الاسم يدويًا');
   }
 
   /// أمين المخزون: القطعة غير متوفرة ← طلب مشتريات (يمر على الاعتماد). يرجع رقم طلب المشتريات.
