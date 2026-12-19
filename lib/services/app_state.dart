@@ -705,8 +705,10 @@ class AppState extends ChangeNotifier {
     String? workOrderId,
     String? notes,
     bool needsDesign = false,
+    List<String> photos = const [],
   }) async {
     final data = await _api.post('/inventory/part-requests', {
+      if (photos.isNotEmpty) 'photos': photos,
       if (itemId != null) 'itemId': itemId,
       if (itemName != null && itemName.trim().isNotEmpty) 'itemName': itemName.trim(),
       'quantity': quantity,

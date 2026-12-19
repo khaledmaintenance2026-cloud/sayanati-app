@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/custody.dart';
 import '../../models/inventory.dart';
@@ -1735,6 +1734,21 @@ class _PartRequestCard extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Text(request.notes!, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
           ),
+          if (request.photos.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final p in request.photos.take(3))
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 6),
+                      child: PhotoThumbnailButton(url: '$kApiOrigin$p', height: 90),
+                    ),
+                  ),
+                for (int i = request.photos.length; i < 3; i++) const Expanded(child: SizedBox()),
+              ],
+            ),
+          ],
           if (request.designFileUrl != null) ...[
             const SizedBox(height: 8),
             PhotoThumbnailButton(url: '$kApiOrigin${request.designFileUrl}', height: 110),

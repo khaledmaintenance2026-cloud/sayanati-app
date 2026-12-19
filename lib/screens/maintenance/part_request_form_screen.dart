@@ -1,4 +1,8 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -25,7 +29,17 @@ class PartRequestFormScreen extends StatefulWidget {
   State<PartRequestFormScreen> createState() => _PartRequestFormScreenState();
 }
 
+/// صورة اختارها الفني: البايتات للمعاينة + data URL للإرسال.
+class _PickedPhoto {
+  final Uint8List bytes;
+  final String dataUrl;
+  _PickedPhoto(this.bytes, this.dataUrl);
+}
+
+const int _kMaxPhotos = 3;
+
 class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
+  final List<_PickedPhoto> _photos = [];
   final _searchCtrl = TextEditingController();
   final _customNameCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
@@ -67,6 +81,7 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
             workOrderId: widget.workOrder?.id,
             notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
             needsDesign: _item == null && _needsDesign,
+            photos: _photos.map((p) => p.dataUrl).toList(),
           );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -75,6 +90,108 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
         _error = 'تعذّر إرسال الطلب: $e';
       });
     }
+  }
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    try {
+      final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 80);
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final name = picked.name.toLowerCase();
+      final ext = name.endsWith('.png') ? 'png' : name.endsWith('.webp') ? 'webp' : 'jpeg';
+      setState(() => _photos.add(_PickedPhoto(bytes, 'data:image/$ext;base64,${base64Encode(bytes)}')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('تعذّر إضافة الصورة: $e')));
+    }
+  }
+
+  void _photoSourceSheet() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('تصوير بالكاميرا'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _pickPhoto(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('اختيار من المعرض'),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _pickPhoto(ImageSource.gallery);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _photosRow() {
+    return SizedBox(
+      height: 92,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (int i = 0; i < _photos.length; i++)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.memory(_photos[i].bytes, width: 92, height: 92, fit: BoxFit.cover),
+                  ),
+                  PositionedDirectional(
+                    top: 4,
+                    end: 4,
+                    child: InkWell(
+                      onTap: () => setState(() => _photos.removeAt(i)),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                        child: const Icon(Icons.close, size: 14, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_photos.length < _kMaxPhotos)
+            InkWell(
+              onTap: _photoSourceSheet,
+              borderRadius: BorderRadius.circular(12),
+              child: Container(
+                width: 92,
+                height: 92,
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  border: Border.all(color: AppColors.inventory.withOpacity(0.4)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.add_a_photo_outlined, color: AppColors.inventory),
+                    SizedBox(height: 4),
+                    Text('إضافة صورة', style: TextStyle(fontSize: 11.5, color: AppColors.inventory)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _openCatalog() async {
@@ -147,6 +264,10 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
                 subtitle: const Text('تذهب أولًا للمصمم قبل الصرف', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
               ),
             ],
+            const SizedBox(height: 14),
+            _label('صور القطعة (اختياري، حتى ٣)'),
+            const SizedBox(height: 6),
+            _photosRow(),
             const SizedBox(height: 14),
             _label('ملاحظات (اختياري)'),
             const SizedBox(height: 6),

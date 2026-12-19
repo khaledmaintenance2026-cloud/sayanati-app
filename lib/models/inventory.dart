@@ -188,6 +188,9 @@ class PartRequest {
   final bool purchaseApproved;
   final String? sentToPurchaseBy;
 
+  /// صور الفني مع الطلب (مسارات /uploads/part-requests/...) — 2026-12-19.
+  final List<String> photos;
+
   const PartRequest({
     required this.id,
     this.itemId,
@@ -216,6 +219,7 @@ class PartRequest {
     this.purchaseResult,
     this.purchaseApproved = false,
     this.sentToPurchaseBy,
+    this.photos = const [],
   });
 
   String get workOrderWhere => [lineName, equipmentName].whereType<String>().where((s) => s.trim().isNotEmpty).join(' — ');
@@ -266,5 +270,6 @@ class PartRequest {
         purchaseResult: d['purchase_result'] as String?,
         purchaseApproved: d['purchase_approved_at'] != null,
         sentToPurchaseBy: d['sent_to_purchase_by'] as String?,
+        photos: (d['photos'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       );
 }
