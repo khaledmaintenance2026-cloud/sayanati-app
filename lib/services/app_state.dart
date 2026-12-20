@@ -777,7 +777,7 @@ class AppState extends ChangeNotifier {
     });
     if (start['suggestion'] != null) return Map<String, dynamic>.from(start['suggestion'] as Map);
     final jobId = start['jobId'].toString();
-    final until = DateTime.now().add(const Duration(minutes: 5));
+    final until = DateTime.now().add(const Duration(minutes: 9));
     while (DateTime.now().isBefore(until)) {
       await Future.delayed(const Duration(seconds: 3));
       final data = await _api.get('/inventory/parts/identify/$jobId');

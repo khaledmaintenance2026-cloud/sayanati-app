@@ -182,9 +182,9 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
     }
   }
 
-  Future<_PickedPhoto?> _readPhoto(ImageSource source) async {
+  Future<_PickedPhoto?> _readPhoto(ImageSource source, {double maxWidth = 1600, int quality = 80}) async {
     try {
-      final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 80);
+      final picked = await ImagePicker().pickImage(source: source, maxWidth: maxWidth, maxHeight: maxWidth, imageQuality: quality);
       if (picked == null) return null;
       final bytes = await picked.readAsBytes();
       final name = picked.name.toLowerCase();
@@ -236,7 +236,8 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
   Future<void> _identifyFromPhoto() async {
     final src = await _askSource();
     if (src == null) return;
-    final photo = await _readPhoto(src);
+    // صورة أصغر (٧٦٨ بكسل) للتعرف: أسرع بكثير على الذكاء المحلي وتكفي لقراءة الأرقام.
+    final photo = await _readPhoto(src, maxWidth: 768, quality: 75);
     if (photo == null || !mounted) return;
     setState(() {
       if (_photos.length < _kMaxPhotos) _photos.insert(0, photo);
