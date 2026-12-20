@@ -97,7 +97,8 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
   }
 
   bool get _canSubmit =>
-      !_submitting && (_item != null || (_custom && (_nameArCtrl.text.trim().isNotEmpty || _nameEnCtrl.text.trim().isNotEmpty)));
+      // خالد 2026-12-20: الإلزامي الوحيد اسم القطعة بالعربي، وكل الباقي اختياري.
+      !_submitting && (_item != null || (_custom && _nameArCtrl.text.trim().isNotEmpty));
 
   String _machineName(RefRow part) {
     final m = _machinesById['${part['machine_id']}'];
@@ -160,7 +161,7 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
     try {
       await context.read<AppState>().createPartRequest(
             itemId: _item?.id,
-            itemName: _item == null ? (nameAr.isNotEmpty ? nameAr : nameEn) : null,
+            itemName: _item == null ? nameAr : null,
             itemNameEn: _item == null ? nameEn : null,
             partNo: _item == null ? _partNoCtrl.text : null,
             maker: _item == null ? _makerCtrl.text : null,
@@ -603,22 +604,22 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
           ),
           TextField(
             controller: _nameArCtrl,
-            decoration: _decoration(hint: 'اسم القطعة بالعربي', icon: Icons.edit_outlined),
+            decoration: _decoration(hint: 'اسم القطعة بالعربي (إلزامي)', icon: Icons.edit_outlined),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 8),
           TextField(
             controller: _nameEnCtrl,
             textDirection: TextDirection.ltr,
-            decoration: _decoration(hint: 'Part name in English'),
+            decoration: _decoration(hint: 'الاسم بالإنجليزي (اختياري) Part name'),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              Expanded(child: TextField(controller: _partNoCtrl, textDirection: TextDirection.ltr, decoration: _decoration(hint: 'رقم القطعة Part No.'))),
+              Expanded(child: TextField(controller: _partNoCtrl, textDirection: TextDirection.ltr, decoration: _decoration(hint: 'رقم القطعة (اختياري)'))),
               const SizedBox(width: 8),
-              Expanded(child: TextField(controller: _makerCtrl, decoration: _decoration(hint: 'الشركة المصنعة'))),
+              Expanded(child: TextField(controller: _makerCtrl, decoration: _decoration(hint: 'الشركة المصنعة (اختياري)'))),
             ],
           ),
           const SizedBox(height: 8),
