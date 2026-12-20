@@ -4,7 +4,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../models/production.dart';
 import '../../theme/app_theme.dart';
 
-/// ما يقرأه الماسح من ملصق الماكينة: «SIANATY|الكود|الرقم التسلسلي».
+/// ما يقرأه الماسح من ملصق الماكينة: رابط صيانتي (?machine=الكود)،
+/// أو الصيغة القديمة «SIANATY|الكود|الرقم التسلسلي».
 class MachineQrResult {
   final String? code;
   final String? serial;
@@ -14,6 +15,15 @@ class MachineQrResult {
   static MachineQrResult? parse(String raw) {
     final text = raw.trim();
     if (text.isEmpty) return null;
+    // رابط الملصق: https://app.almas2.com/app/?machine=401 أو ?serial=...
+    if (text.startsWith('http://') || text.startsWith('https://')) {
+      final uri = Uri.tryParse(text);
+      if (uri == null) return null;
+      final code = (uri.queryParameters['machine'] ?? '').trim();
+      final serial = (uri.queryParameters['serial'] ?? '').trim();
+      if (code.isEmpty && serial.isEmpty) return null;
+      return MachineQrResult(code: code.isEmpty ? null : code, serial: serial.isEmpty ? null : serial);
+    }
     final parts = text.split('|');
     if (parts.length >= 2 && parts.first.trim().toUpperCase() == 'SIANATY') {
       final code = parts[1].trim();
@@ -82,7 +92,8 @@ class _MachineQrScannerScreenState extends State<MachineQrScannerScreen> {
       final raw = b.rawValue;
       if (raw == null) continue;
       final r = MachineQrResult.parse(raw);
-      if (r != null && raw.toUpperCase().startsWith('SIANATY|')) {
+      final fromLabel = raw.toUpperCase().startsWith('SIANATY|') || raw.startsWith('http');
+      if (r != null && fromLabel) {
         _finish(r);
         return;
       }

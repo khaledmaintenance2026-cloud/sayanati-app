@@ -28,7 +28,9 @@ const _kNoMachine = '__no_machine__';
 
 class ProductionIncidentsScreen extends StatefulWidget {
   final String facility;
-  const ProductionIncidentsScreen({super.key, required this.facility});
+  /// ماكينة من رابط ملصق QR: يفتح بلاغ جديد عليها مباشرة.
+  final MachineQrResult? initialMachine;
+  const ProductionIncidentsScreen({super.key, required this.facility, this.initialMachine});
 
   @override
   State<ProductionIncidentsScreen> createState() => _ProductionIncidentsScreenState();
@@ -38,9 +40,22 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() {
-      context.read<AppState>().reloadIncidents();
-      context.read<AppState>().reloadEquipment();
+    Future.microtask(() async {
+      final appState = context.read<AppState>();
+      appState.reloadIncidents();
+      if (widget.initialMachine == null) {
+        appState.reloadEquipment();
+        return;
+      }
+      await Future.wait([appState.reloadProductionLines(), appState.reloadEquipment()]);
+      if (!mounted) return;
+      final r = widget.initialMachine!;
+      final e = r.findIn(appState.equipment);
+      if (e == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_notFoundText(r))));
+        return;
+      }
+      await _openForm(context, preset: e);
     });
   }
 

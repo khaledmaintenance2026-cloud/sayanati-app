@@ -7,6 +7,8 @@ import 'services/app_state.dart';
 import 'services/auth_service.dart';
 import 'services/biometric_service.dart';
 import 'services/chat_state.dart';
+import 'services/machine_link.dart';
+import 'screens/production/production_incidents_screen.dart';
 import 'services/notification_router.dart';
 import 'services/push_notification_service.dart';
 import 'theme/app_theme.dart';
@@ -38,6 +40,8 @@ Future<void> main() async {
   PushNotificationService.initialize().catchError((e) {
     print('Push init error: $e');
   });
+  // رابط ملصق الماكينة (?machine=401): نحفظه قبل الدخول ونفتح البلاغ بعده.
+  await MachineLink.captureFromUrl();
   runApp(const SayanatiApp());
 }
 
@@ -130,11 +134,51 @@ class _AuthGateState extends State<AuthGate> {
       case AuthStatus.signedIn:
         if (auth.currentUser?.role == AppRole.general) {
           // دور «قسم عام»: قسم «المستودع العام» (طلب تصريح + طلب صيانة + طلباتي) — راجع warehouse_home_screen.dart.
-          return const _BiometricLockGate(child: WarehouseHomeScreen());
+          return const _BiometricLockGate(child: _MachineLinkOpener(child: WarehouseHomeScreen()));
         }
-        return const _BiometricLockGate(child: RootNav());
+        return const _BiometricLockGate(child: _MachineLinkOpener(child: RootNav()));
     }
   }
+}
+
+/// بعد الدخول: لو فتح المستخدم الموقع من رابط ملصق ماكينة، نفتح له بلاغ عطل
+/// جديد على هذه الماكينة مباشرة (المصنع والخط والماكينة معبّاة، ويكتب الوصف ويرسل).
+class _MachineLinkOpener extends StatefulWidget {
+  final Widget child;
+  const _MachineLinkOpener({required this.child});
+
+  @override
+  State<_MachineLinkOpener> createState() => _MachineLinkOpenerState();
+}
+
+class _MachineLinkOpenerState extends State<_MachineLinkOpener> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _open());
+  }
+
+  Future<void> _open() async {
+    final r = await MachineLink.take();
+    if (r == null || !mounted) return;
+    final user = context.read<AuthService>().currentUser;
+    const allowed = {AppRole.admin, AppRole.production, AppRole.productionManager, AppRole.general};
+    if (user == null || !allowed.contains(user.role)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('حسابك ما له صلاحية رفع بلاغ عطل إنتاج')),
+      );
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ProductionIncidentsScreen(
+        facility: user.productionFacility ?? 'مصنع الرجال',
+        initialMachine: r,
+      ),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// طبقة قفل إضافية فوق الواجهة الرئيسية، تظهر فقط لو فعّل المستخدم "الدخول
