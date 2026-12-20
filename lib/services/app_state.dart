@@ -15,6 +15,7 @@ import '../models/supplier.dart';
 import '../models/technician.dart';
 import '../models/work_site.dart';
 import 'api_client.dart';
+import 'constants.dart';
 
 /// نتيجة طلب تقرير إنتاج بمدة مخصصة — الرابط دائمًا متاح لو نجح الإنشاء
 /// (حتى لو فشل إرسال واتساب لسبب ما)، و[warning] يحمل سبب فشل الإرسال إن وُجد.
@@ -1536,6 +1537,7 @@ class AppState extends ChangeNotifier {
   Future<void> addIncidentCloud({
     String? lineId,
     String? equipmentId,
+    String? site,
     required String description,
     String? severity,
     String? photo,
@@ -1544,6 +1546,7 @@ class AppState extends ChangeNotifier {
     final data = await _api.post('/production/incidents', {
       if (lineId != null) 'lineId': lineId,
       if (equipmentId != null) 'equipmentId': equipmentId,
+      if (site != null) 'site': site,
       'description': description,
       if (severity != null) 'severity': severity,
       if (photo != null) 'photo': photo,
@@ -1552,6 +1555,19 @@ class AppState extends ChangeNotifier {
     incidents.insert(0, Incident.fromApi(data['incident'] as Map<String, dynamic>));
     _log('🔔 بلاغ عطل جديد في الإنتاج: $description');
     notifyListeners();
+  }
+
+  /// تقرير البلاغات/الأعطال بالفلاتر (راجع GET /production/incident-report).
+  Future<Map<String, dynamic>> fetchIncidentReport(Map<String, String> query) async {
+    final data = await _api.get('/production/incident-report', query: query);
+    return (data as Map).cast<String, dynamic>();
+  }
+
+  /// رابط ملف Excel لنفس التقرير (يُفتح بالمتصفح برمز الدخول).
+  Uri? incidentReportExcelUri(Map<String, String> query) {
+    final token = _api.token;
+    if (token == null) return null;
+    return Uri.parse('$kApiBaseUrl/production/incident-report.xlsx').replace(queryParameters: {...query, 'token': token});
   }
 
   Future<void> endIncidentDowntimeCloud(String id) async {

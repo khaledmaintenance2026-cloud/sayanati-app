@@ -8,10 +8,10 @@ import 'package:provider/provider.dart';
 import '../../models/production.dart';
 import '../../services/app_state.dart';
 import '../../services/arabic_format.dart';
+import '../../services/auth_service.dart';
 import '../../services/constants.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
-import 'production_equipment_screen.dart';
 
 /// بلاغات أعطال/توقف قسم الإنتاج — مربوطة بمسار /production/incidents
 /// الموجود فعليًا على سيرفر صيانتي المحلي. كل قسم (مصنع رجال/نساء) يرى
@@ -21,6 +21,10 @@ import 'production_equipment_screen.dart';
 /// ProductionEquipmentScreen) وإرفاق صورة اختيارية للعطل — كلاهما يظهر
 /// تلقائيًا في رسالة واتساب "بلاغ عطل مفاجئ" (راجع services/notifications.js
 /// على السيرفر).
+/// قيم خاصة في قوائم الاختيار.
+const _kNoLine = '__no_line__';
+const _kNoMachine = '__no_machine__';
+
 class ProductionIncidentsScreen extends StatefulWidget {
   final String facility;
   const ProductionIncidentsScreen({super.key, required this.facility});
@@ -41,10 +45,14 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
 
   Future<void> _openForm(BuildContext context) async {
     final appState = context.read<AppState>();
-    final lines = appState.linesByFacility(widget.facility);
+    // مستخدم مقيَّد بمصنع: مصنعه ثابت. غيره يختار المصنع ثم الخط.
+    final lockedFactory = context.read<AuthService>().currentUser?.productionFacility;
+    String factory = lockedFactory ?? widget.facility;
     final descCtrl = TextEditingController();
     final batchCtrl = TextEditingController();
-    String? selectedLineId = lines.isNotEmpty ? lines.first.id : null;
+    // الخط: id الخط أو _kNoLine («بدون خط (مرافق عامة)»)، ثم الموقع للبلاغ بدون خط.
+    String? selectedLineId;
+    String? selectedSite;
     // تصنيف حدة العطل — يظهر لاحقًا في رسالة واتساب "بلاغ عطل مفاجئ" (اختياري).
     String? selectedSeverity;
     String? selectedEquipmentId;
@@ -104,12 +112,27 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
             );
           }
 
-          final facilityEquipment = appState.equipmentByFacility(widget.facility);
-          // فلترة المعدات حسب الخط المُحدد: عند اختيار خط معيّن (مثلاً خط 7)
-          // تظهر فقط معداته، وعند اختيار "بدون خط محدد" تظهر فقط المعدات
-          // العامة غير المرتبطة بأي خط (lineId == null) — وليس كل معدات القسم.
-          final filteredEquipment =
-              facilityEquipment.where((e) => e.lineId == selectedLineId).toList();
+          // خطوط المصنع من القائمة الرسمية: اللي فيها مكائن أولًا بالرقم، ثم اللي بدون مكائن.
+          final factoryLines = appState.productionLines.where((l) => l.location == factory && l.lineNo != null).toList()
+            ..sort((a, b) {
+              final ea = a.machineCount == 0 ? 1 : 0;
+              final eb = b.machineCount == 0 ? 1 : 0;
+              if (ea != eb) return ea.compareTo(eb);
+              return a.lineNo!.compareTo(b.lineNo!);
+            });
+          final noLine = selectedLineId == _kNoLine;
+          // مكائن الخط المختار فقط — أو مكائن «بدون خط» حسب الموقع.
+          final machines = appState.equipment.where((e) {
+            if (selectedLineId == null || !e.active || e.section == null) return false;
+            if (!noLine) return e.lineId == selectedLineId;
+            if (e.lineId != null) return false;
+            if (selectedSite == 'منطقة الخلط') return e.section == 'mixing';
+            if (selectedSite == 'منطقة تكوير المعمول') return e.section == 'forming';
+            return true;
+          }).toList()
+            ..sort(compareMachines);
+          final showMachines = selectedLineId != null && (!noLine || selectedSite != null);
+          final canSubmit = showMachines && selectedEquipmentId != null && descCtrl.text.trim().isNotEmpty;
 
           return Padding(
             padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
@@ -124,61 +147,114 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('بلاغ عطل جديد — ${widget.facility}',
+                    Text('بلاغ عطل جديد',
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     const SizedBox(height: 16),
-                    if (lines.isNotEmpty) ...[
-                      const Align(alignment: Alignment.centerRight, child: Text('الخط المتعلّق (اختياري)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                    if (lockedFactory == null) ...[
+                      const Align(alignment: Alignment.centerRight, child: Text('المصنع', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: ['مصنع النساء', 'مصنع الرجال'].map((f) {
+                          return ChoiceChip(
+                            label: Text(f),
+                            selected: factory == f,
+                            selectedColor: AppColors.production.withOpacity(0.22),
+                            onSelected: (_) => setSheetState(() {
+                              factory = f;
+                              selectedLineId = null;
+                              selectedSite = null;
+                              selectedEquipmentId = null;
+                            }),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    const Align(alignment: Alignment.centerRight, child: Text('الخط', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      value: selectedLineId,
+                      isExpanded: true,
+                      decoration: _decoration(hint: 'اختر الخط'),
+                      items: [
+                        ...factoryLines.map((l) => DropdownMenuItem<String>(
+                              value: l.id,
+                              child: Text(
+                                l.machineCount == 0 ? '${l.name} — بدون مكائن' : l.name,
+                                style: TextStyle(color: l.machineCount == 0 ? AppColors.textMuted : null),
+                              ),
+                            )),
+                        const DropdownMenuItem<String>(value: _kNoLine, child: Text('بدون خط (مرافق عامة)')),
+                      ],
+                      onChanged: (v) => setSheetState(() {
+                        selectedLineId = v;
+                        selectedSite = null;
+                        selectedEquipmentId = null;
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    if (noLine) ...[
+                      const Align(alignment: Alignment.centerRight, child: Text('الموقع', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<String?>(
-                        value: selectedLineId,
-                        decoration: _decoration(),
-                        items: [
-                          const DropdownMenuItem<String?>(value: null, child: Text('بدون خط محدد')),
-                          ...lines.map((l) => DropdownMenuItem<String?>(value: l.id, child: Text(l.name))),
-                        ],
+                      DropdownButtonFormField<String>(
+                        value: selectedSite,
+                        isExpanded: true,
+                        decoration: _decoration(hint: 'اختر الموقع'),
+                        items: kNoLineSites
+                            .map((s) => DropdownMenuItem<String>(
+                                  value: s,
+                                  child: Text(
+                                    s == 'المصنع عامة' ? 'المصنع عامة (كهرباء، هواء مضغوط، تكييف، إضاءة، مصعد البضائع)' : s,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ))
+                            .toList(),
                         onChanged: (v) => setSheetState(() {
-                          selectedLineId = v;
-                          // إعادة ضبط المعدة المختارة لأنها قد لا تكون ضمن
-                          // قائمة معدات الخط الجديد بعد الفلترة.
+                          selectedSite = v;
                           selectedEquipmentId = null;
                         }),
                       ),
                       const SizedBox(height: 12),
                     ],
-                    const Align(alignment: Alignment.centerRight, child: Text('المعدة (اختياري)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String?>(
-                      value: selectedEquipmentId,
-                      decoration: _decoration(
-                        hint: facilityEquipment.isEmpty
-                            ? 'لا توجد معدات مسجّلة بعد'
-                            : (filteredEquipment.isEmpty ? 'لا توجد معدات على هذا الخط' : null),
-                      ),
-                      items: [
-                        const DropdownMenuItem<String?>(value: null, child: Text('بدون معدة محددة')),
-                        ...filteredEquipment.map((e) => DropdownMenuItem<String?>(
-                              value: e.id,
-                              child: Text(
-                                (e.code != null && e.code!.isNotEmpty) ? '${e.name} (${e.code})' : e.name,
-                                overflow: TextOverflow.ellipsis,
+                    if (showMachines) ...[
+                      const Align(alignment: Alignment.centerRight, child: Text('الماكينة', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        value: selectedEquipmentId,
+                        isExpanded: true,
+                        decoration: _decoration(hint: 'اختر الماكينة'),
+                        items: [
+                          for (final sec in kMachineSectionOrder)
+                            if (machines.any((e) => e.section == sec)) ...[
+                              DropdownMenuItem<String>(
+                                value: '__sec_$sec',
+                                enabled: false,
+                                child: Text(kMachineSectionNames[sec] ?? sec,
+                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.production)),
                               ),
-                            )),
-                      ],
-                      onChanged: (v) => setSheetState(() => selectedEquipmentId = v),
-                    ),
-                    const SizedBox(height: 4),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton.icon(
-                        onPressed: () => Navigator.of(ctx).push(
-                          MaterialPageRoute(builder: (_) => ProductionEquipmentScreen(facility: widget.facility)),
-                        ),
-                        icon: const Icon(Icons.settings_outlined, size: 16),
-                        label: const Text('إدارة قائمة المعدات', style: TextStyle(fontSize: 12.5)),
+                              ...machines.where((e) => e.section == sec).map((e) => DropdownMenuItem<String>(
+                                    value: e.id,
+                                    child: Text(e.label, overflow: TextOverflow.ellipsis),
+                                  )),
+                            ],
+                          DropdownMenuItem<String>(
+                            value: _kNoMachine,
+                            child: Text(noLine ? 'بدون ماكينة' : 'عطل عام في الخط (بدون ماكينة)'),
+                          ),
+                        ],
+                        onChanged: (v) => setSheetState(() => selectedEquipmentId = v),
                       ),
-                    ),
-                    const SizedBox(height: 8),
+                      if (selectedEquipmentId == _kNoMachine)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 6),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Text('بلاغ بدون ماكينة: وصف العطل إجباري.', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                          ),
+                        ),
+                      const SizedBox(height: 12),
+                    ],
                     const Align(alignment: Alignment.centerRight, child: Text('وصف العطل', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                     const SizedBox(height: 6),
                     TextField(
@@ -235,7 +311,7 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
                     PrimaryButton(
                       label: 'إرسال البلاغ',
                       color: AppColors.production,
-                      onPressed: submitting || descCtrl.text.trim().isEmpty
+                      onPressed: submitting || !canSubmit
                           ? null
                           : () async {
                               setSheetState(() {
@@ -244,8 +320,9 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
                               });
                               try {
                                 await appState.addIncidentCloud(
-                                  lineId: selectedLineId,
-                                  equipmentId: selectedEquipmentId,
+                                  lineId: noLine ? null : selectedLineId,
+                                  equipmentId: selectedEquipmentId == _kNoMachine ? null : selectedEquipmentId,
+                                  site: noLine ? selectedSite : null,
                                   description: descCtrl.text.trim(),
                                   severity: selectedSeverity,
                                   photo: photoDataUrl,
@@ -292,7 +369,10 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final lineIds = state.linesByFacility(widget.facility).map((l) => l.id).toSet();
-    final incidents = state.incidents.where((i) => i.lineId != null && lineIds.contains(i.lineId)).toList();
+    // بلاغات خطوط هذا المصنع، وبلاغات «بدون خط (مرافق عامة)».
+    final incidents = state.incidents
+        .where((i) => i.lineId != null ? lineIds.contains(i.lineId) : kNoLineSites.contains(i.facility))
+        .toList();
 
     return Scaffold(
       appBar: ScreenTopBar(title: 'بلاغات ${widget.facility}'),

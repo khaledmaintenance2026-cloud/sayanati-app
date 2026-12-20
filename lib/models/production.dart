@@ -4,11 +4,21 @@ class ProductionLine {
   String location;
   bool activeToday;
 
+  /// رقم الخط (1..11) من القائمة الرسمية — null للبنود القديمة اللي مو خطوط.
+  final int? lineNo;
+
+  /// عدد المكائن الفعّالة على الخط (خط بلا مكائن يظهر بعلامة «بدون مكائن»).
+  final int machineCount;
+  final String? statusNote;
+
   ProductionLine({
     required this.id,
     required this.name,
     this.location = 'المستودع العام',
     this.activeToday = true,
+    this.lineNo,
+    this.machineCount = 0,
+    this.statusNote,
   });
 
   /// يبني خط إنتاج من استجابة سيرفر صيانتي المحلي (جدول production_lines).
@@ -17,6 +27,9 @@ class ProductionLine {
         name: (d['name'] as String?) ?? '',
         location: (d['location'] as String?) ?? 'المستودع العام',
         activeToday: (d['active'] as bool?) ?? true,
+        lineNo: (d['line_no'] as num?)?.toInt(),
+        machineCount: (d['machine_count'] as num?)?.toInt() ?? 0,
+        statusNote: d['status_note'] as String?,
       );
 }
 
@@ -119,6 +132,12 @@ class Equipment {
   /// في app_state.dart لمعرفة كيفية التعامل معها.
   String? facility;
 
+  /// القسم: filling | packing | cellophane | mixing | forming (القائمة الرسمية).
+  final String? section;
+  final String? factory;
+  final String? serial;
+  final bool active;
+
   Equipment({
     required this.id,
     required this.name,
@@ -126,7 +145,14 @@ class Equipment {
     this.lineId,
     this.type = 'أخرى',
     this.facility,
+    this.section,
+    this.factory,
+    this.serial,
+    this.active = true,
   });
+
+  /// «الكود — الاسم» كما يظهر في قائمة اختيار الماكينة.
+  String get label => (code != null && code!.isNotEmpty) ? '$code — $name' : name;
 
   factory Equipment.fromApi(Map<String, dynamic> d) => Equipment(
         id: d['id'].toString(),
@@ -135,7 +161,38 @@ class Equipment {
         lineId: d['line_id']?.toString(),
         type: (d['type'] as String?) ?? 'أخرى',
         facility: d['facility'] as String?,
+        section: d['section'] as String?,
+        factory: d['factory'] as String?,
+        serial: d['serial'] as String?,
+        active: (d['active'] as bool?) ?? true,
       );
+}
+
+/// أقسام المكائن بالترتيب المعتمد، وأسماؤها.
+const kMachineSectionOrder = ['filling', 'packing', 'cellophane', 'mixing', 'forming'];
+const kMachineSectionNames = {
+  'filling': 'قسم التعبئة',
+  'packing': 'قسم التغليف',
+  'cellophane': 'قسم السلفان',
+  'mixing': 'منطقة الخلط',
+  'forming': 'منطقة التكوير',
+};
+
+/// مواقع البلاغ «بدون خط (مرافق عامة)» — نفس القائمة الثابتة في السيرفر.
+const kNoLineSites = ['منطقة الخلط', 'منطقة تكوير المعمول', 'المصنع عامة', 'أخرى'];
+
+/// ترتيب المكائن: القسم ثم الكود من الأصغر.
+int compareMachines(Equipment a, Equipment b) {
+  int si(Equipment e) {
+    final i = kMachineSectionOrder.indexOf(e.section ?? '');
+    return i < 0 ? 99 : i;
+  }
+  final s = si(a).compareTo(si(b));
+  if (s != 0) return s;
+  final ca = int.tryParse(a.code ?? '') ?? 1 << 30;
+  final cb = int.tryParse(b.code ?? '') ?? 1 << 30;
+  if (ca != cb) return ca.compareTo(cb);
+  return a.name.compareTo(b.name);
 }
 
 /// بلاغ عطل/توقف فوري في الإنتاج — مرتبط بمسارات /production/incidents

@@ -10,6 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import 'production_batch_form_screen.dart';
 import 'production_equipment_screen.dart';
+import 'incident_report_screen.dart';
 import 'production_incidents_screen.dart';
 import 'production_reports_screen.dart';
 import '../home/section_tools.dart';
@@ -186,6 +187,13 @@ class _ProductionLinesScreenState extends State<ProductionLinesScreen>
             tooltip: 'إدارة المعدات',
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => ProductionEquipmentScreen(facility: _currentFacility)),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.analytics_outlined),
+            tooltip: 'تقرير البلاغات والأعطال',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => IncidentReportScreen(facility: _currentFacility)),
             ),
           ),
           IconButton(

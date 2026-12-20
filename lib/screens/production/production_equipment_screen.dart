@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../models/production.dart';
 import '../../services/app_state.dart';
+import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
@@ -145,8 +146,11 @@ class _ProductionEquipmentScreenState extends State<ProductionEquipmentScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
-    final items = state.equipmentByFacility(widget.facility);
+    final items = state.equipmentByFacility(widget.facility)..sort(compareMachines);
 
+    // مواقع المكائن ثابتة: التعديل لمدير الصيانة (والمدير العام) فقط — والسيرفر يفرضه.
+    final role = context.watch<AuthService>().currentUser?.role;
+    final canManage = role == AppRole.admin || role == AppRole.maintenanceManager;
     return Scaffold(
       appBar: ScreenTopBar(title: 'معدات ${widget.facility}'),
       body: Stack(
@@ -166,7 +170,7 @@ class _ProductionEquipmentScreenState extends State<ProductionEquipmentScreen> {
                   const Align(
                     alignment: Alignment.centerRight,
                     child: Text(
-                      'تُستخدم هذه القائمة عند رفع بلاغ عطل — لإظهار اسم المعدة وكودها تلقائيًا بدل كتابتهما يدويًا',
+                      'القائمة الرسمية للمكائن — مواقعها ثابتة، والتعديل لمدير الصيانة فقط',
                       style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                     ),
                   ),
@@ -199,6 +203,7 @@ class _ProductionEquipmentScreenState extends State<ProductionEquipmentScreen> {
                                               Text(
                                                 [
                                                   if (eq.code != null && eq.code!.isNotEmpty) 'كود: ${eq.code}',
+                                                  if (eq.section != null) kMachineSectionNames[eq.section] ?? eq.section!,
                                                   lineName ?? 'بدون خط محدد',
                                                 ].join(' — '),
                                                 style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
@@ -206,11 +211,11 @@ class _ProductionEquipmentScreenState extends State<ProductionEquipmentScreen> {
                                             ],
                                           ),
                                         ),
-                                        IconButton(
+                                        if (canManage) IconButton(
                                           icon: const Icon(Icons.edit_outlined, size: 19, color: AppColors.textMuted),
                                           onPressed: () => _openForm(context, existing: eq),
                                         ),
-                                        IconButton(
+                                        if (canManage) IconButton(
                                           icon: const Icon(Icons.delete_outline, size: 19, color: Color(0xFFB3261E)),
                                           onPressed: () => _confirmDelete(context, eq),
                                         ),
@@ -224,7 +229,7 @@ class _ProductionEquipmentScreenState extends State<ProductionEquipmentScreen> {
               ),
             ),
           ),
-          Positioned(
+          if (canManage) Positioned(
             bottom: 20,
             left: 20,
             child: FloatingActionButton(
