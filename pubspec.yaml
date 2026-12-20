@@ -69,6 +69,9 @@ dependencies:
   # الحالي (Built-in Kotlin): "cannot find symbol FilePickerPlugin".
   file_picker: ^13.6.3
 
+  # مسح ملصق QR الماكينة لرفع بلاغ عطل (أندرويد والموقع).
+  mobile_scanner: ^7.0.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

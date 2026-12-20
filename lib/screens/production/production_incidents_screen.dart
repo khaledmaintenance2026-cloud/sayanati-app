@@ -12,6 +12,7 @@ import '../../services/auth_service.dart';
 import '../../services/constants.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import 'machine_qr_scanner_screen.dart';
 
 /// بلاغات أعطال/توقف قسم الإنتاج — مربوطة بمسار /production/incidents
 /// الموجود فعليًا على سيرفر صيانتي المحلي. كل قسم (مصنع رجال/نساء) يرى
@@ -43,7 +44,23 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
     });
   }
 
-  Future<void> _openForm(BuildContext context) async {
+  /// يمسح ملصق الماكينة ثم يفتح البلاغ وفيه المصنع والخط والماكينة جاهزة.
+  Future<void> _scanThenOpenForm(BuildContext context) async {
+    final appState = context.read<AppState>();
+    final r = await MachineQrScannerScreen.open(context);
+    if (r == null || !context.mounted) return;
+    final e = r.findIn(appState.equipment);
+    if (e == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_notFoundText(r))));
+      return;
+    }
+    await _openForm(context, preset: e);
+  }
+
+  static String _notFoundText(MachineQrResult r) =>
+      r.code != null ? 'ما لقيت ماكينة فعّالة بالكود ${r.code}' : 'ما لقيت الماكينة اللي على الملصق';
+
+  Future<void> _openForm(BuildContext context, {Equipment? preset}) async {
     final appState = context.read<AppState>();
     // مستخدم مقيَّد بمصنع: مصنعه ثابت. غيره يختار المصنع ثم الخط.
     final lockedFactory = context.read<AuthService>().currentUser?.productionFacility;
@@ -60,6 +77,32 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
     String? photoDataUrl;
     bool submitting = false;
     String? error;
+
+    // تعبئة المصنع والخط والماكينة من ملصق QR. ترجع رسالة خطأ أو null.
+    String? applyMachine(Equipment e) {
+      if (e.lineId != null) {
+        final lines = appState.productionLines.where((l) => l.id == e.lineId).toList();
+        if (lines.isEmpty) return 'خط الماكينة ${e.label} مو موجود في القائمة';
+        final lineFactory = lines.first.location;
+        if (lockedFactory != null && lineFactory != lockedFactory) {
+          return 'الماكينة ${e.label} في $lineFactory، وحسابك على $lockedFactory';
+        }
+        factory = lineFactory;
+        selectedLineId = e.lineId;
+        selectedSite = null;
+      } else {
+        selectedLineId = _kNoLine;
+        selectedSite = e.section == 'mixing'
+            ? 'منطقة الخلط'
+            : e.section == 'forming'
+                ? 'منطقة تكوير المعمول'
+                : 'أخرى';
+      }
+      selectedEquipmentId = e.id;
+      return null;
+    }
+
+    if (preset != null) error = applyMachine(preset);
 
     await showModalBottomSheet(
       context: context,
@@ -149,6 +192,22 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
                   children: [
                     Text('بلاغ عطل جديد',
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: const Text('امسح ملصق الماكينة'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.production,
+                        side: const BorderSide(color: AppColors.production),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: () async {
+                        final r = await MachineQrScannerScreen.open(ctx);
+                        if (r == null) return;
+                        final e = r.findIn(appState.equipment);
+                        setSheetState(() => error = e == null ? _notFoundText(r) : applyMachine(e));
+                      },
+                    ),
                     const SizedBox(height: 16),
                     if (lockedFactory == null) ...[
                       const Align(alignment: Alignment.centerRight, child: Text('المصنع', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
@@ -375,7 +434,16 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
         .toList();
 
     return Scaffold(
-      appBar: ScreenTopBar(title: 'بلاغات ${widget.facility}'),
+      appBar: ScreenTopBar(
+        title: 'بلاغات ${widget.facility}',
+        actions: [
+          IconButton(
+            tooltip: 'مسح ملصق ماكينة ورفع بلاغ',
+            icon: const Icon(Icons.qr_code_scanner),
+            onPressed: () => _scanThenOpenForm(context),
+          ),
+        ],
+      ),
       body: Stack(
         children: [
           Padding(
