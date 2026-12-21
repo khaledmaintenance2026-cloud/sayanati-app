@@ -52,7 +52,8 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
   late String _factory;
   String _lineId = _kAll;
   String _section = _kAll;
-  final _machineCtrl = TextEditingController();
+  // الماكينة: من قائمة مكائن المصنع/الخط/القسم المختار (أو كل المكائن).
+  String _machineId = _kAll;
   String _period = '30'; // today | 7 | 30 | custom | all
   DateTime? _from;
   DateTime? _to;
@@ -70,14 +71,35 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
     Future.microtask(() {
       final s = context.read<AppState>();
       s.reloadProductionLines();
+      s.reloadEquipment();
       _load();
     });
   }
 
-  @override
-  void dispose() {
-    _machineCtrl.dispose();
-    super.dispose();
+  /// يغيّر فلتر ويعيد تحميل التقرير مباشرة.
+  void _set(VoidCallback change) {
+    setState(change);
+    _load();
+  }
+
+  /// مكائن الفلتر الحالي (المصنع والخط والقسم)، مرتبة تعبئة ثم تغليف ثم سلفان ثم بالكود.
+  List<Equipment> _machinesFor(AppState state) {
+    final lineLoc = {for (final l in state.productionLines) l.id: l.location};
+    return state.equipment.where((e) {
+      if (!e.active || e.section == null) return false;
+      if (_section != _kAll && e.section != _section) return false;
+      if (_lineId == _kNoLineFilter) {
+        if (e.lineId != null) return false;
+      } else if (_lineId != _kAll) {
+        if (e.lineId != _lineId) return false;
+      }
+      if (_factory != _kAll) {
+        final loc = e.lineId != null ? lineLoc[e.lineId] : e.factory;
+        if (loc == null || !loc.startsWith(_factory)) return false;
+      }
+      return true;
+    }).toList()
+      ..sort(compareMachines);
   }
 
   Map<String, String> _query() {
@@ -89,7 +111,7 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
       q['lineId'] = _lineId;
     }
     if (_section != _kAll) q['section'] = _section;
-    if (_machineCtrl.text.trim().isNotEmpty) q['q'] = _machineCtrl.text.trim();
+    if (_machineId != _kAll) q['equipmentId'] = _machineId;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     switch (_period) {
@@ -123,7 +145,10 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
       if (m.isNotEmpty) parts.add(m.first.name);
     }
     if (_section != _kAll) parts.add(kMachineSectionNames[_section] ?? _section);
-    if (_machineCtrl.text.trim().isNotEmpty) parts.add('ماكينة: ${_machineCtrl.text.trim()}');
+    if (_machineId != _kAll) {
+      final m = context.read<AppState>().equipment.where((e) => e.id == _machineId);
+      if (m.isNotEmpty) parts.add('ماكينة: ${m.first.label}');
+    }
     final q = _query();
     if (q['date'] != null) parts.add('يوم ${q['date']}');
     if (q['from'] != null || q['to'] != null) parts.add('من ${q['from'] ?? '—'} إلى ${q['to'] ?? '—'}');
@@ -168,6 +193,7 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
         _to = picked;
       }
     });
+    _load();
   }
 
   Future<void> _excel() async {
@@ -207,6 +233,8 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
         .toList()
       ..sort((a, b) => a.lineNo!.compareTo(b.lineNo!));
     if (_lineId != _kAll && _lineId != _kNoLineFilter && !lines.any((l) => l.id == _lineId)) _lineId = _kAll;
+    final machines = _machinesFor(state);
+    if (_machineId != _kAll && !machines.any((e) => e.id == _machineId)) _machineId = _kAll;
 
     return Scaffold(
       appBar: ScreenTopBar(
@@ -243,7 +271,11 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                           for (final f in ['مصنع النساء', 'مصنع الرجال'])
                             if (locked == null || locked == f) DropdownMenuItem(value: f, child: Text(f)),
                         ],
-                        onChanged: locked != null ? null : (v) => setState(() => _factory = v ?? _kAll),
+                        onChanged: locked != null ? null : (v) => _set(() {
+                          _factory = v ?? _kAll;
+                          _lineId = _kAll;
+                          _machineId = _kAll;
+                        }),
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -257,7 +289,10 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                           ...lines.map((l) => DropdownMenuItem(value: l.id, child: Text(l.name))),
                           const DropdownMenuItem(value: _kNoLineFilter, child: Text('بدون خط')),
                         ],
-                        onChanged: (v) => setState(() => _lineId = v ?? _kAll),
+                        onChanged: (v) => _set(() {
+                          _lineId = v ?? _kAll;
+                          _machineId = _kAll;
+                        }),
                       ),
                     ),
                   ],
@@ -277,15 +312,35 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                         label: Text(e.value),
                         selected: _section == e.key,
                         selectedColor: AppColors.production.withOpacity(0.22),
-                        onSelected: (_) => setState(() => _section = e.key),
+                        onSelected: (_) => _set(() {
+                          _section = e.key;
+                          _machineId = _kAll;
+                        }),
                       ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                TextField(
-                  controller: _machineCtrl,
-                  decoration: _dec('ماكينة واحدة (الكود أو الاسم)', hint: 'مثال: 404'),
-                  onSubmitted: (_) => _load(),
+                DropdownButtonFormField<String>(
+                  value: _machineId,
+                  isExpanded: true,
+                  decoration: _dec('الماكينة'),
+                  items: [
+                    DropdownMenuItem(value: _kAll, child: Text(machines.isEmpty ? 'لا توجد مكائن لهذا الاختيار' : 'كل المكائن (${machines.length})')),
+                    for (final sec in kMachineSectionOrder)
+                      if (machines.any((e) => e.section == sec)) ...[
+                        DropdownMenuItem<String>(
+                          value: '__sec_$sec',
+                          enabled: false,
+                          child: Text(kMachineSectionNames[sec] ?? sec,
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.production)),
+                        ),
+                        ...machines.where((e) => e.section == sec).map((e) => DropdownMenuItem<String>(
+                              value: e.id,
+                              child: Text(e.label, overflow: TextOverflow.ellipsis),
+                            )),
+                      ],
+                  ],
+                  onChanged: (v) => _set(() => _machineId = v ?? _kAll),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -303,7 +358,7 @@ class _IncidentReportScreenState extends State<IncidentReportScreen> {
                         label: Text(e.value),
                         selected: _period == e.key,
                         selectedColor: AppColors.production.withOpacity(0.22),
-                        onSelected: (_) => setState(() => _period = e.key),
+                        onSelected: (_) => _set(() => _period = e.key),
                       ),
                   ],
                 ),
