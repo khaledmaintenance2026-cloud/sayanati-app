@@ -15,6 +15,7 @@ import 'maintenance_completed_screen.dart';
 import 'maintenance_edit_screen.dart';
 import 'maintenance_analysis_screen.dart';
 import '../home/section_tools.dart';
+import '../production/incident_report_screen.dart';
 import '../purchases/purchases_board.dart';
 import '../purchases/purchases_service.dart';
 import 'maintenance_new_report_screen.dart';
@@ -316,6 +317,15 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
               tooltip: 'تحليل الصيانة',
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const MaintenanceAnalysisScreen()),
+              ),
+            ),
+          // تقرير البلاغات والأعطال (نفس تقرير قسم الإنتاج: بالماكينة والقسم والخط والفترة).
+          if (isMaintenanceRole(role) || role == AppRole.admin)
+            IconButton(
+              icon: const Icon(Icons.analytics_outlined),
+              tooltip: 'تقرير البلاغات والأعطال',
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const IncidentReportScreen()),
               ),
             ),
           // طلب تصريح عمل (لأعمال خطرة كاللحام/الأماكن المغلقة/الارتفاعات...)

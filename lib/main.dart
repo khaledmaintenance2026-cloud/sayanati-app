@@ -9,6 +9,7 @@ import 'services/biometric_service.dart';
 import 'services/chat_state.dart';
 import 'services/machine_link.dart';
 import 'screens/production/production_incidents_screen.dart';
+import 'screens/production/operator_home_screen.dart';
 import 'services/notification_router.dart';
 import 'services/push_notification_service.dart';
 import 'theme/app_theme.dart';
@@ -132,6 +133,10 @@ class _AuthGateState extends State<AuthGate> {
       case AuthStatus.pendingApproval:
         return const PendingApprovalScreen();
       case AuthStatus.signedIn:
+        if (auth.currentUser?.role == AppRole.operator) {
+          // مشغّل ماكينة: شاشة بلاغاته فقط (رفع بلاغ بالمسح أو من القائمة).
+          return const _BiometricLockGate(child: _MachineLinkOpener(child: OperatorHomeScreen()));
+        }
         if (auth.currentUser?.role == AppRole.general) {
           // دور «قسم عام»: قسم «المستودع العام» (طلب تصريح + طلب صيانة + طلباتي) — راجع warehouse_home_screen.dart.
           return const _BiometricLockGate(child: _MachineLinkOpener(child: WarehouseHomeScreen()));
@@ -162,7 +167,7 @@ class _MachineLinkOpenerState extends State<_MachineLinkOpener> {
     final r = await MachineLink.take();
     if (r == null || !mounted) return;
     final user = context.read<AuthService>().currentUser;
-    const allowed = {AppRole.admin, AppRole.production, AppRole.productionManager, AppRole.general};
+    const allowed = {AppRole.admin, AppRole.production, AppRole.productionManager, AppRole.general, AppRole.operator};
     if (user == null || !allowed.contains(user.role)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('حسابك ما له صلاحية رفع بلاغ عطل إنتاج')),
@@ -173,6 +178,7 @@ class _MachineLinkOpenerState extends State<_MachineLinkOpener> {
       builder: (_) => ProductionIncidentsScreen(
         facility: user.productionFacility ?? 'مصنع الرجال',
         initialMachine: r,
+        operatorMode: user.role == AppRole.operator,
       ),
     ));
   }

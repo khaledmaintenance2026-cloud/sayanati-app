@@ -76,7 +76,7 @@ class _ApprovalsTabState extends State<ApprovalsTab> {
 
   Future<void> _approve(String uid, AppRole role, String? facility) async {
     await _api.patch('/users/$uid/approve', {'role': roleToString(role)});
-    if (isProductionRole(role)) {
+    if (isProductionRole(role) || isOperatorRole(role)) {
       await _api.patch('/users/$uid/production-facility', {'facility': facility});
     } else if (isSafetyRole(role)) {
       await _api.patch('/users/$uid/safety-facility', {'facility': facility});
@@ -267,6 +267,16 @@ class _PendingCardState extends State<_PendingCard> {
   String? _facility;
 
   @override
+  void initState() {
+    super.initState();
+    // من سجّل كـ«مشغّل ماكينة» يظهر دوره ومصنعه جاهزين للاعتماد.
+    if (widget.user['role'] == 'operator') {
+      _role = AppRole.operator;
+      _facility = widget.user['production_facility'] as String?;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -308,7 +318,7 @@ class _PendingCardState extends State<_PendingCard> {
               ),
             ],
           ),
-          if (isProductionRole(_role)) ...[
+          if (isProductionRole(_role) || isOperatorRole(_role)) ...[
             const SizedBox(height: 10),
             Row(
               children: [
@@ -396,7 +406,7 @@ class _PendingCardState extends State<_PendingCard> {
                 child: ElevatedButton(
                   onPressed: () => widget.onApprove(
                     _role,
-                    (isProductionRole(_role) || isSafetyRole(_role) || isGeneralRole(_role)) ? _facility : null,
+                    (isProductionRole(_role) || isOperatorRole(_role) || isSafetyRole(_role) || isGeneralRole(_role)) ? _facility : null,
                   ),
                   style: ElevatedButton.styleFrom(backgroundColor: AppColors.successText, foregroundColor: Colors.white),
                   child: const Text('اعتماد'),
@@ -530,7 +540,7 @@ class _ApprovedCard extends StatelessWidget {
               ],
             ],
           ),
-          if (!isSelf && isProductionRole(role)) ...[
+          if (!isSelf && (isProductionRole(role) || isOperatorRole(role))) ...[
             const SizedBox(height: 8),
             Row(
               children: [

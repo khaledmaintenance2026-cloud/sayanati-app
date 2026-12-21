@@ -30,7 +30,9 @@ class ProductionIncidentsScreen extends StatefulWidget {
   final String facility;
   /// ماكينة من رابط ملصق QR: يفتح بلاغ جديد عليها مباشرة.
   final MachineQrResult? initialMachine;
-  const ProductionIncidentsScreen({super.key, required this.facility, this.initialMachine});
+  /// شاشة المشغّل: «بلاغاتي» (السيرفر يرجّع بلاغاته هو بس)، بدون حذف أو إنهاء توقف، وفيها تسجيل خروج.
+  final bool operatorMode;
+  const ProductionIncidentsScreen({super.key, required this.facility, this.initialMachine, this.operatorMode = false});
 
   @override
   State<ProductionIncidentsScreen> createState() => _ProductionIncidentsScreenState();
@@ -444,19 +446,27 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
     final state = context.watch<AppState>();
     final lineIds = state.linesByFacility(widget.facility).map((l) => l.id).toSet();
     // بلاغات خطوط هذا المصنع، وبلاغات «بدون خط (مرافق عامة)».
-    final incidents = state.incidents
+    final incidents = widget.operatorMode
+        ? state.incidents.toList()
+        : state.incidents
         .where((i) => i.lineId != null ? lineIds.contains(i.lineId) : kNoLineSites.contains(i.facility))
         .toList();
 
     return Scaffold(
       appBar: ScreenTopBar(
-        title: 'بلاغات ${widget.facility}',
+        title: widget.operatorMode ? 'بلاغاتي' : 'بلاغات ${widget.facility}',
         actions: [
           IconButton(
             tooltip: 'مسح ملصق ماكينة ورفع بلاغ',
             icon: const Icon(Icons.qr_code_scanner),
             onPressed: () => _scanThenOpenForm(context),
           ),
+          if (widget.operatorMode)
+            IconButton(
+              tooltip: 'تسجيل الخروج',
+              icon: const Icon(Icons.logout),
+              onPressed: () => context.read<AuthService>().signOut(),
+            ),
         ],
       ),
       body: Stack(
@@ -537,13 +547,14 @@ class _ProductionIncidentsScreenState extends State<ProductionIncidentsScreen> {
                                         const SizedBox(height: 8),
                                         Row(
                                           children: [
-                                            if (incident.isOpen)
+                                            if (incident.isOpen && !widget.operatorMode)
                                               TextButton.icon(
                                                 onPressed: () => state.endIncidentDowntimeCloud(incident.id),
                                                 icon: const Icon(Icons.check_circle_outline, size: 17),
                                                 label: const Text('إنهاء التوقف'),
                                               ),
                                             const Spacer(),
+                                            if (!widget.operatorMode)
                                             IconButton(
                                               icon: const Icon(Icons.delete_outline, size: 19, color: Color(0xFFB3261E)),
                                               onPressed: () => _confirmDelete(context, incident),

@@ -8,7 +8,7 @@ import 'auth_service.dart';
 
 /// هل يملك هذا الدور الدردشة؟ (حساب "القسم العام" مستثنى — نفس القيد على
 /// السيرفر في routes/chat.js: CHAT_EXCLUDED_ROLES).
-bool chatAvailableForRole(AppRole? role) => role != null && role != AppRole.general;
+bool chatAvailableForRole(AppRole? role) => role != null && role != AppRole.general && role != AppRole.operator;
 
 /// حالة الدردشة الخاصة بقائمة المحادثات وعدّاد غير المقروء (الشارة الحمراء).
 /// مفصولة عمدًا عن AppState (ملف ضخم) — كائن واحد يُنشأ في main.dart ويُشغَّل

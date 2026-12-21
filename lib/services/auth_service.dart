@@ -34,7 +34,7 @@ import 'push_notification_service.dart';
 /// التصفية فعليًا من السيرفر، راجع TECHNICIAN_ROLES في middleware/auth.js)،
 /// فيقدران يحدّثان حالة أو يُنجزان مهامهما — بالإضافة لتبويب "المخزون" كما
 /// كان. راجع [isInventoryOnlyRole] تحت لرؤية تبويب المخزون تحديدًا.
-enum AppRole { admin, maintenanceTechnician, maintenanceManager, production, productionManager, safety, general, inventoryManager, designer }
+enum AppRole { admin, maintenanceTechnician, maintenanceManager, production, productionManager, safety, general, inventoryManager, designer, operator }
 bool isMaintenanceRole(AppRole r) => r == AppRole.maintenanceTechnician || r == AppRole.maintenanceManager;
 
 /// هل يملك هذا الدور صلاحية إدارة كتالوج المخزون (إضافة/تعديل/حذف أصناف)
@@ -84,6 +84,9 @@ bool isSafetyRole(AppRole r) => r == AppRole.safety;
 /// راجع GeneralReportScreen وعمود general_facility في جدول users.
 bool isGeneralRole(AppRole r) => r == AppRole.general;
 
+/// مشغّل ماكينة (مصنع النساء أو مصنع الرجال): يرفع بلاغات أعطال ويشوف بلاغاته هو بس.
+bool isOperatorRole(AppRole r) => r == AppRole.operator;
+
 AppRole roleFromString(String? s) {
   switch (s) {
     case 'admin':
@@ -108,6 +111,8 @@ AppRole roleFromString(String? s) {
       return AppRole.inventoryManager;
     case 'designer':
       return AppRole.designer;
+    case 'operator':
+      return AppRole.operator;
     default:
       return AppRole.production;
   }
@@ -148,6 +153,8 @@ String roleLabel(AppRole r) {
       return 'مسؤول المخزون';
     case AppRole.designer:
       return 'مصمم';
+    case AppRole.operator:
+      return 'مشغّل ماكينة';
   }
 }
 
@@ -332,7 +339,7 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  Future<bool> signUp(String name, String email, String password, {String? phone}) async {
+  Future<bool> signUp(String name, String email, String password, {String? phone, bool asOperator = false, String? factory}) async {
     lastError = null;
     try {
       final data = await _api.post('/auth/register', {
@@ -341,6 +348,8 @@ class AuthService extends ChangeNotifier {
         if (email.trim().isNotEmpty) 'email': email.trim(),
         'password': password,
         if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+        if (asOperator) 'role': 'operator',
+        if (asOperator && factory != null) 'productionFacility': factory,
       });
       await _api.setToken(data['token'] as String);
       currentUser = AppUser.fromApi(data['user'] as Map<String, dynamic>);

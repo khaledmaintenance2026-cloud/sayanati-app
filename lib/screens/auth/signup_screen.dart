@@ -18,6 +18,9 @@ class _SignupScreenState extends State<SignupScreen> {
   final _passCtrl = TextEditingController();
   bool _loading = false;
   bool _obscure = true;
+  // «مشغّل ماكينة»: يرفع بلاغات أعطال فقط، ويختار مصنعه.
+  bool _asOperator = false;
+  String? _factory;
 
   @override
   void dispose() {
@@ -31,13 +34,15 @@ class _SignupScreenState extends State<SignupScreen> {
   bool get _canSubmit =>
       _nameCtrl.text.trim().isNotEmpty &&
       _phoneCtrl.text.trim().isNotEmpty &&
-      isPasswordStrongEnough(_passCtrl.text);
+      isPasswordStrongEnough(_passCtrl.text) &&
+      (!_asOperator || _factory != null);
 
   Future<void> _submit() async {
     if (!_canSubmit) return;
     setState(() => _loading = true);
     final auth = context.read<AuthService>();
-    await auth.signUp(_nameCtrl.text.trim(), '', _passCtrl.text, phone: _phoneCtrl.text.trim());
+    await auth.signUp(_nameCtrl.text.trim(), '', _passCtrl.text,
+        phone: _phoneCtrl.text.trim(), asOperator: _asOperator, factory: _asOperator ? _factory : null);
     if (mounted) setState(() => _loading = false);
   }
 
@@ -61,6 +66,42 @@ class _SignupScreenState extends State<SignupScreen> {
                     icon: Icons.verified_user_outlined,
                   ),
                   const SizedBox(height: 20),
+                  const _FieldLabel('نوع الحساب'),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('موظف'),
+                        selected: !_asOperator,
+                        onSelected: (_) => setState(() => _asOperator = false),
+                      ),
+                      ChoiceChip(
+                        label: const Text('مشغّل ماكينة'),
+                        selected: _asOperator,
+                        onSelected: (_) => setState(() => _asOperator = true),
+                      ),
+                    ],
+                  ),
+                  if (_asOperator) ...[
+                    const SizedBox(height: 10),
+                    const _FieldLabel('المصنع'),
+                    Wrap(
+                      spacing: 8,
+                      children: ['مصنع النساء', 'مصنع الرجال']
+                          .map((f) => ChoiceChip(
+                                label: Text(f),
+                                selected: _factory == f,
+                                onSelected: (_) => setState(() => _factory = f),
+                              ))
+                          .toList(),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'المشغّل يرفع بلاغات أعطال المكائن ويشوف بلاغاته، بعد موافقة مدير النظام.',
+                      style: TextStyle(fontSize: 11.5, color: AppColors.textMuted, height: 1.5),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
                   const _FieldLabel('الاسم الكامل'),
                   TextField(controller: _nameCtrl, onChanged: (_) => setState(() {}), decoration: _decoration()),
                   const SizedBox(height: 14),
