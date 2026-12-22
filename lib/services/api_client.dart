@@ -15,9 +15,17 @@ class ApiException implements Exception {
   /// وليس ردًا فعليًا من السيرفر برمز خطأ.
   bool get isConnectionError => statusCode == 0;
 
+  /// خطأ عابر يستحق إعادة المحاولة: انقطاع اتصال أو مهلة (0)، أو رد Cloudflare
+  /// لما يكون السيرفر يعيد التشغيل لحظيًا (502/504/520-524).
+  bool get isTransient =>
+      statusCode == 0 || statusCode == 502 || statusCode == 504 || (statusCode >= 520 && statusCode <= 524);
+
   @override
   String toString() => message;
 }
+
+/// مهلة الطلب العادية. الطلبات التي تحمل صورًا تمرّر مهلة أطول (راجع post).
+const Duration kDefaultRequestTimeout = Duration(seconds: 20);
 
 /// عميل REST خفيف (بدون أي حزمة إضافية غير http الموجودة أصلاً) للتواصل مع
 /// سيرفر صيانتي المحلي — يحل محل FirestoreRest و FirebaseAuthRest السابقين.
@@ -105,6 +113,7 @@ class ApiClient {
     String path, {
     Map<String, dynamic>? body,
     Map<String, dynamic>? query,
+    Duration timeout = kDefaultRequestTimeout,
   }) async {
     final uri = _uri(path, query);
     http.Response res;
@@ -112,19 +121,19 @@ class ApiClient {
       final encodedBody = body != null ? jsonEncode(body) : null;
       switch (method) {
         case 'GET':
-          res = await http.get(uri, headers: _headers).timeout(const Duration(seconds: 20));
+          res = await http.get(uri, headers: _headers).timeout(timeout);
           break;
         case 'POST':
-          res = await http.post(uri, headers: _headers, body: encodedBody).timeout(const Duration(seconds: 20));
+          res = await http.post(uri, headers: _headers, body: encodedBody).timeout(timeout);
           break;
         case 'PATCH':
-          res = await http.patch(uri, headers: _headers, body: encodedBody).timeout(const Duration(seconds: 20));
+          res = await http.patch(uri, headers: _headers, body: encodedBody).timeout(timeout);
           break;
         case 'PUT':
-          res = await http.put(uri, headers: _headers, body: encodedBody).timeout(const Duration(seconds: 20));
+          res = await http.put(uri, headers: _headers, body: encodedBody).timeout(timeout);
           break;
         case 'DELETE':
-          res = await http.delete(uri, headers: _headers).timeout(const Duration(seconds: 20));
+          res = await http.delete(uri, headers: _headers).timeout(timeout);
           break;
         default:
           throw ArgumentError('طريقة HTTP غير مدعومة: $method');
@@ -158,7 +167,9 @@ class ApiClient {
   }
 
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) => _send('GET', path, query: query);
-  Future<dynamic> post(String path, [Map<String, dynamic>? body]) => _send('POST', path, body: body);
+  /// [timeout] أطول للطلبات التي تحمل صورًا (رفعها من جوال على شبكة ضعيفة قد يتجاوز ٢٠ ثانية).
+  Future<dynamic> post(String path, [Map<String, dynamic>? body, Duration timeout = kDefaultRequestTimeout]) =>
+      _send('POST', path, body: body, timeout: timeout);
   Future<dynamic> patch(String path, [Map<String, dynamic>? body]) => _send('PATCH', path, body: body);
   Future<dynamic> put(String path, [Map<String, dynamic>? body]) => _send('PUT', path, body: body);
   Future<dynamic> delete(String path) => _send('DELETE', path);

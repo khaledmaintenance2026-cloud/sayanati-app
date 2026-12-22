@@ -741,7 +741,10 @@ class AppState extends ChangeNotifier {
       if (workOrderId != null) 'workOrderId': workOrderId,
       if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
       'needsDesign': needsDesign,
-    });
+    },
+        // حتى ٣ صور من الجوال: رفعها على شبكة المصنع أو بيانات ضعيفة قد يتجاوز ٢٠ ثانية
+        // فكان الطلب يُقطع ويظهر «تعذّر الاتصال». ٩٠ ثانية أقل من حد Cloudflare (١٠٠ ث).
+        photos.isEmpty ? kDefaultRequestTimeout : const Duration(seconds: 90));
     final partRequest = PartRequest.fromApi(data['partRequest'] as Map<String, dynamic>);
     partRequests.insert(0, partRequest);
     _log('تم تقديم طلب قطعة جديد: ${partRequest.itemName}');
@@ -771,17 +774,43 @@ class AppState extends ChangeNotifier {
   /// inventory_item_id, ref_part_id, notes.
   /// الذكاء المحلي قد يأخذ دقيقتين، فالسيرفر يرجع رقم مهمة ونسأل عنه كل ٣ ثوانٍ.
   Future<Map<String, dynamic>> identifyPartByPhoto(String photoDataUrl, {List<Map<String, dynamic>> refParts = const []}) async {
-    final start = await _api.post('/inventory/parts/identify', {
+    final payload = <String, dynamic>{
       'photo': photoDataUrl,
       'async': true,
       if (refParts.isNotEmpty) 'refParts': refParts,
-    });
+    };
+    // بدء المهمة يحمل صورة: مهلة أطول، ومحاولة ثانية لو انقطع الاتصال (السيرفر
+    // يرجع نفس المهمة الجارية لنفس المستخدم، فلا يبدأ تحليلًا مكررًا).
+    dynamic start;
+    try {
+      start = await _api.post('/inventory/parts/identify', payload, const Duration(seconds: 60));
+    } on ApiException catch (e) {
+      if (!e.isTransient) rethrow;
+      await Future.delayed(const Duration(seconds: 3));
+      start = await _api.post('/inventory/parts/identify', payload, const Duration(seconds: 60));
+    }
     if (start['suggestion'] != null) return Map<String, dynamic>.from(start['suggestion'] as Map);
     final jobId = start['jobId'].toString();
     final until = DateTime.now().add(const Duration(minutes: 9));
+    // الانتظار قد يطول دقائق (الذكاء المحلي)، والتطبيق يسأل كل ٣ ثوانٍ. سابقًا أي سؤال
+    // واحد يفشل (قفل الشاشة، تبديل التطبيق، لحظة ضعف بالشبكة) كان يوقف كل شيء ويُظهر
+    // «تعذّر الاتصال بسيرفر صيانتي» مع أن التحليل شغّال على السيرفر. الآن نتجاهل
+    // الانقطاع العابر ونعيد السؤال، ولا نستسلم إلا لو استمر الانقطاع دقيقتين.
+    DateTime? failingSince;
     while (DateTime.now().isBefore(until)) {
       await Future.delayed(const Duration(seconds: 3));
-      final data = await _api.get('/inventory/parts/identify/$jobId');
+      dynamic data;
+      try {
+        data = await _api.get('/inventory/parts/identify/$jobId');
+        failingSince = null;
+      } on ApiException catch (e) {
+        if (!e.isTransient) rethrow;
+        final since = failingSince ??= DateTime.now();
+        if (DateTime.now().difference(since) > const Duration(minutes: 2)) {
+          throw Exception('انقطع الاتصال بالسيرفر أثناء التعرف بالصورة. تأكد من الإنترنت ثم أعد المحاولة، أو اكتب الاسم يدويًا');
+        }
+        continue;
+      }
       if (data['status'] == 'done') return Map<String, dynamic>.from(data['suggestion'] as Map);
       if (data['status'] == 'error') throw Exception(data['error'] ?? 'تعذّر التعرف على الصورة');
     }
