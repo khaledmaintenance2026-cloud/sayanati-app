@@ -573,7 +573,8 @@ class PurchaseCard extends StatelessWidget {
                     _Tag(text: tr(card.result!), color: card.result == 'passed' ? AppColors.successText : const Color(0xFFC62828), onDark: dark),
                   if (card.overdue) _Tag(text: tr('overdue'), color: const Color(0xFFB45309), onDark: dark),
                   if (card.supplierName != null && card.status != 'requested') _Tag(text: card.supplierName!, color: const Color(0xFF1D5FA8), onDark: dark),
-                  if (card.workOrderId != null) _Tag(text: '#${pNum(card.workOrderId!)}', color: AppColors.maintenance, icon: Icons.build_outlined, onDark: dark),
+                  if (card.assignedToName != null) _Tag(text: card.assignedToName!, color: const Color(0xFF1D5FA8), icon: Icons.person_outline, onDark: dark),
+                  if (card.workOrderId != null) _Tag(text: _workOrderTag(card), color: AppColors.maintenance, icon: Icons.build_outlined, onDark: dark),
                   if (card.cost != null) _Tag(text: pMoney(card.cost!), color: kPurchasesColor, onDark: dark),
                 ],
               ),
@@ -625,6 +626,13 @@ class PurchaseCard extends StatelessWidget {
   }
 }
 
+/// «#رقم — بداية الوصف»: الرقم وحده لا يعرّف المهمة.
+String _workOrderTag(PurchaseRequest c) {
+  final d = (c.workOrderDescription ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+  final short = d.characters.length > 30 ? '${d.characters.take(30)}…' : d;
+  return '#${pNum(c.workOrderId!)}${short.isEmpty ? '' : ' — $short'}';
+}
+
 class _Tag extends StatelessWidget {
   final String text;
   final Color color;
@@ -643,7 +651,7 @@ class _Tag extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[Icon(icon, size: 12, color: color), const SizedBox(width: 3)],
-          Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color)),
+          Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color))),
         ],
       ),
     );

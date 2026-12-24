@@ -86,6 +86,10 @@ const Map<String, List<String>> _t = {
   'priority': ['الأولوية', 'Priority'],
   'work_order': ['أمر العمل المرتبط', 'Linked work order'],
   'none': ['بدون', 'None'],
+  // المكلّف بالشراء (طلب خالد 2026-12-24): مهند أو أحمد السراجي، اختياري.
+  'assignee': ['المكلّف بالشراء', 'Assigned to'],
+  'assignee_none_hint': ['بدون مكلّف: يصل الطلب للاثنين', 'Unassigned: both buyers are notified'],
+  'ev_assigned': ['كُلّف', 'Assigned'],
   'equipment': ['المعدة', 'Equipment'],
   'item_kind': ['نوع الطلب', 'Request type'],
   'kind_consumable': ['عدة استهلاكية', 'Consumable'],

@@ -49,6 +49,10 @@ class PurchaseRequest {
   final List<String> photos;
   final String? workOrderId;
   final String? workOrderDescription;
+  final String? workOrderEquipment;
+  /// المكلّف بالشراء (2026-12-24): مهند أو أحمد السراجي، أو null.
+  final String? assignedToUser;
+  final String? assignedToName;
   final String? inventoryItemId;
   final String? inventoryItemName;
   final String? equipmentName;
@@ -108,6 +112,9 @@ class PurchaseRequest {
     required this.orderedAt,
     required this.arrivedAt,
     required this.verifiedAt,
+    this.workOrderEquipment,
+    this.assignedToUser,
+    this.assignedToName,
     this.approvedAt,
     this.approvedByName,
     this.awaitingApproval = false,
@@ -165,6 +172,9 @@ class PurchaseRequest {
         orderedAt: _dt(d['ordered_at']),
         arrivedAt: _dt(d['arrived_at']),
         verifiedAt: _dt(d['verified_at']),
+        workOrderEquipment: _s(d['work_order_equipment']),
+        assignedToUser: _s(d['assigned_to_user']),
+        assignedToName: _s(d['assigned_to_name']),
         approvedAt: _dt(d['approved_at']),
         approvedByName: _s(d['approved_by_name']),
         awaitingApproval: d.containsKey('approved_at') && d['approved_at'] == null && (_s(d['status']) ?? 'requested') == 'requested',
@@ -207,6 +217,22 @@ class PurchaseOption {
   const PurchaseOption(this.id, this.label);
 }
 
+/// أمر عمل في قائمة «أمر العمل المرتبط». الوصف أولًا: الرقم واسم المعدة وحدهما لا يعرّفان
+/// المهمة (أغلب المهام العامة اسم معدتها «مهمة داخلية»).
+class PurchaseWorkOrder {
+  final String id;
+  final String description;
+  final String? equipment;
+  final DateTime? createdAt;
+  const PurchaseWorkOrder({required this.id, required this.description, this.equipment, this.createdAt});
+
+  /// الوصف بسطر واحد.
+  String get summary {
+    final d = description.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return d.isEmpty ? (equipment ?? '') : d;
+  }
+}
+
 class PurchasesMeta {
   final bool canCreate;
   final bool canMove;
@@ -217,11 +243,13 @@ class PurchasesMeta {
   /// اعتماد الطلب قبل طلب القطعة: عبدالإله هائل ومحمد صلاح (إعداد purchase_approver_user_ids).
   final bool canApprove;
   final List<PurchaseOption> suppliers;
-  final List<PurchaseOption> workOrders;
+  final List<PurchaseWorkOrder> workOrders;
   final List<PurchaseOption> inventoryItems;
   final Map<String, String> workOrderEquipment;
   /// قائمة المكائن (جدول equipment في قسم الإنتاج) لاختيار مكينة قطعة الغيار.
   final List<PurchaseOption> machines;
+  /// من يمكن تكليفه بالشراء (قسم المشتريات). فارغة لو السيرفر أقدم → لا تظهر الخانة.
+  final List<PurchaseOption> assignees;
 
   PurchasesMeta({
     required this.canCreate,
@@ -235,6 +263,7 @@ class PurchasesMeta {
     required this.inventoryItems,
     required this.workOrderEquipment,
     this.machines = const [],
+    this.assignees = const [],
   });
 
   factory PurchasesMeta.fromApi(Map<String, dynamic> d) {
@@ -246,8 +275,13 @@ class PurchasesMeta {
       final id = w['id'].toString();
       final eq = _s(w['equipment_name']);
       if (eq != null) equipment[id] = eq;
-      final desc = _s(w['description']) ?? '';
-      return PurchaseOption(id, '#$id — ${eq ?? desc}');
+      final code = _s(w['equipment_code']);
+      return PurchaseWorkOrder(
+        id: id,
+        description: _s(w['description']) ?? '',
+        equipment: eq == null ? null : (code == null ? eq : '$code — $eq'),
+        createdAt: _dt(w['created_at']),
+      );
     }).toList();
     return PurchasesMeta(
       canCreate: p['canCreate'] == true,
@@ -260,6 +294,7 @@ class PurchasesMeta {
       workOrders: wos,
       inventoryItems: list('inventoryItems').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
       workOrderEquipment: equipment,
+      assignees: list('assignees').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
       machines: list('machines').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
     );
   }

@@ -53,6 +53,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   final _machineFocus = FocusNode();
   String? _workOrderId;
   String? _inventoryItemId;
+  /// المكلّف بالشراء (اختياري).
+  String? _assignee;
   String? _supplierId;
   bool _newSupplier = false;
   DateTime? _neededBy;
@@ -83,6 +85,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     _machineId = e?.equipmentId;
     _workOrderId = e?.workOrderId ?? widget.workOrderId;
     _inventoryItemId = e?.inventoryItemId;
+    _assignee = e?.assignedToUser;
     _supplierId = e?.supplierId;
     _neededBy = e?.neededBy;
     _expected = e?.expectedArrival;
@@ -190,6 +193,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       'priority': _priority,
       'work_order_id': _workOrderId,
       'inventory_item_id': _inventoryItemId,
+      if (_meta?.assignees.isNotEmpty ?? false) 'assigned_to_user': _assignee,
       'equipment_name': _equipment.text.trim(),
       'item_kind': _kind,
       if (_kind == 'machine_part') 'equipment_id': _machineId,
@@ -301,13 +305,23 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                   _supplierFields(meta),
                 ],
                 const SizedBox(height: 16),
+                if (meta.assignees.isNotEmpty) ...[
+                  _assigneeField(meta),
+                  const SizedBox(height: 16),
+                ],
                 DropdownButtonFormField<String?>(
-                  value: meta.workOrders.any((w) => w.id == _workOrderId) ? _workOrderId : null,
+                  value: _workOrders(meta).any((w) => w.id == _workOrderId) ? _workOrderId : null,
                   isExpanded: true,
+                  itemHeight: null,
                   decoration: _dec(tr('work_order'), optional: true),
+                  // المختار بسطر واحد داخل الخانة، وتفاصيله كاملة في البطاقة تحتها.
+                  selectedItemBuilder: (_) => [
+                    Text(tr('none')),
+                    for (final w in _workOrders(meta)) Text('#${pNum(w.id)} — ${w.summary}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ],
                   items: [
                     DropdownMenuItem<String?>(value: null, child: Text(tr('none'))),
-                    for (final w in meta.workOrders) DropdownMenuItem<String?>(value: w.id, child: Text(w.label, overflow: TextOverflow.ellipsis)),
+                    for (final w in _workOrders(meta)) DropdownMenuItem<String?>(value: w.id, child: _workOrderTile(w)),
                   ],
                   onChanged: (v) => setState(() {
                     _workOrderId = v;
@@ -317,6 +331,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                     }
                   }),
                 ),
+                for (final w in _workOrders(meta).where((w) => w.id == _workOrderId)) _workOrderDetails(w),
                 const SizedBox(height: 16),
                 _kindFields(meta),
                 const SizedBox(height: 12),
@@ -355,6 +370,79 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
             ),
     );
   }
+
+  /// أوامر العمل المفتوحة، ومعها أمر العمل المرتبط بالطلب أصلًا لو أُنجز بعد الربط.
+  List<PurchaseWorkOrder> _workOrders(PurchasesMeta meta) {
+    final e = widget.existing;
+    final linked = e?.workOrderId;
+    if (linked == null || meta.workOrders.any((w) => w.id == linked)) return meta.workOrders;
+    return [
+      PurchaseWorkOrder(id: linked, description: e!.workOrderDescription ?? '', equipment: e.workOrderEquipment),
+      ...meta.workOrders,
+    ];
+  }
+
+  String _workOrderSub(PurchaseWorkOrder w) => [
+        '#${pNum(w.id)}',
+        if (w.equipment != null) w.equipment!,
+        if (w.createdAt != null) pDate(w.createdAt!),
+      ].join(' • ');
+
+  Widget _workOrderTile(PurchaseWorkOrder w) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(w.summary, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text(_workOrderSub(w), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          ],
+        ),
+      );
+
+  Widget _workOrderDetails(PurchaseWorkOrder w) => Container(
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(_workOrderSub(w), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            if (w.description.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(w.description, style: const TextStyle(fontSize: 13.5)),
+            ],
+          ],
+        ),
+      );
+
+  /// «المكلّف بالشراء»: مهند أو أحمد السراجي (القائمة من السيرفر)، أو بدون.
+  Widget _assigneeField(PurchasesMeta meta) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _sectionTitle('${tr('assignee')} (${tr('optional')})'),
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            style: SegmentedButton.styleFrom(
+              minimumSize: const Size(0, 50),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              textStyle: const TextStyle(fontSize: 13),
+            ),
+            segments: [
+              ButtonSegment(value: '', label: Text(tr('none'))),
+              for (final a in meta.assignees) ButtonSegment(value: a.id, label: Text(a.label, textAlign: TextAlign.center)),
+            ],
+            selected: {meta.assignees.any((a) => a.id == _assignee) ? _assignee! : ''},
+            onSelectionChanged: (s) => setState(() => _assignee = s.first.isEmpty ? null : s.first),
+          ),
+          if (_assignee == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(tr('assignee_none_hint'), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            ),
+        ],
+      );
 
   /// يربط النص المكتوب بمكينة من القائمة لو تطابق الاسم (بلا فرق مسافات أو حروف كبيرة).
   void _matchMachine(PurchasesMeta meta) {
