@@ -12,6 +12,8 @@ final FlutterLocalNotificationsPlugin _localNotifications =
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {}
 
+enum WebPushStatus { enabled, denied, notAsked, unsupported }
+
 class PushNotificationService {
   PushNotificationService._();
 
@@ -46,6 +48,40 @@ class PushNotificationService {
   static Future<void> registerTokenNow() async {
     final messaging = _messaging ?? FirebaseMessaging.instance;
     await _registerToken(messaging);
+  }
+
+  /// حالة إذن التنبيهات على نسخة المتصفح: مفعّل / مرفوض / لم يُطلب بعد / المتصفح
+  /// لا يدعمها (مثل صفحة سفاري على الآيفون قبل إضافتها للشاشة الرئيسية).
+  static Future<WebPushStatus> webStatus() async {
+    try {
+      if (!await FirebaseMessaging.instance.isSupported()) return WebPushStatus.unsupported;
+      final s = await FirebaseMessaging.instance.getNotificationSettings();
+      switch (s.authorizationStatus) {
+        case AuthorizationStatus.authorized:
+        case AuthorizationStatus.provisional:
+          return WebPushStatus.enabled;
+        case AuthorizationStatus.denied:
+          return WebPushStatus.denied;
+        case AuthorizationStatus.notDetermined:
+          return WebPushStatus.notAsked;
+      }
+    } catch (_) {
+      return WebPushStatus.unsupported;
+    }
+  }
+
+  /// من زر «تفعيل»: سفاري وفايرفوكس لا يعرضان طلب الإذن إلا بضغطة من المستخدم،
+  /// فالطلب التلقائي عند فتح التطبيق لا يكفي عليهما.
+  static Future<WebPushStatus> enableOnWeb() async {
+    try {
+      final messaging = FirebaseMessaging.instance;
+      await messaging.requestPermission(alert: true, badge: true, sound: true);
+      final status = await webStatus();
+      if (status == WebPushStatus.enabled) await _registerToken(messaging);
+      return status;
+    } catch (_) {
+      return webStatus();
+    }
   }
 
   // أخطاء مثل SERVICE_NOT_AVAILABLE من Google Play Services عادة مؤقتة

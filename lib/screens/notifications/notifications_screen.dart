@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -5,6 +6,7 @@ import '../../models/app_notification.dart';
 import '../../services/app_state.dart';
 import '../../services/arabic_format.dart';
 import '../../services/notification_router.dart';
+import '../../services/push_notification_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 
@@ -68,7 +70,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             ),
         ],
       ),
-      body: RefreshIndicator(
+      body: Column(
+        children: [
+          if (kIsWeb) const _WebPushCard(),
+          Expanded(child: RefreshIndicator(
         onRefresh: () => state.reloadNotifications(),
         child: !state.notificationsLoaded && state.notificationsError == null
             ? const Center(child: CircularProgressIndicator())
@@ -95,6 +100,77 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       );
                     },
                   ),
+          )),
+        ],
+      ),
+    );
+  }
+}
+
+/// تفعيل تنبيهات الجوال لنسخة المتصفح — لا تظهر البطاقة إذا كانت التنبيهات مفعّلة.
+class _WebPushCard extends StatefulWidget {
+  const _WebPushCard();
+
+  @override
+  State<_WebPushCard> createState() => _WebPushCardState();
+}
+
+class _WebPushCardState extends State<_WebPushCard> {
+  WebPushStatus? _status;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    PushNotificationService.webStatus().then((s) {
+      if (mounted) setState(() => _status = s);
+    });
+  }
+
+  Future<void> _enable() async {
+    setState(() => _busy = true);
+    final s = await PushNotificationService.enableOnWeb();
+    if (!mounted) return;
+    setState(() {
+      _status = s;
+      _busy = false;
+    });
+    if (s == WebPushStatus.enabled) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم تفعيل التنبيهات على هذا الجهاز')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = _status;
+    if (s == null || s == WebPushStatus.enabled) return const SizedBox.shrink();
+    final text = switch (s) {
+      WebPushStatus.denied => 'التنبيهات مرفوضة لهذا الموقع. اسمح بها من إعدادات المتصفح ثم افتح صيانتي من جديد.',
+      WebPushStatus.unsupported =>
+        'هذا المتصفح لا يستقبل التنبيهات. على الآيفون: من زر المشاركة اختر «إضافة إلى الشاشة الرئيسية» وافتح صيانتي من أيقونتها.',
+      _ => 'فعّل التنبيهات لتصلك إشعارات صيانتي على هذا الجهاز والتطبيق مغلق.',
+    };
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.notifications_active_outlined, color: AppColors.maintenance),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: const TextStyle(fontSize: 13))),
+          if (s == WebPushStatus.notAsked) ...[
+            const SizedBox(width: 10),
+            ElevatedButton(
+              onPressed: _busy ? null : _enable,
+              child: Text(_busy ? 'لحظة...' : 'تفعيل'),
+            ),
+          ],
+        ],
       ),
     );
   }
