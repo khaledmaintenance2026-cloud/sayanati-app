@@ -319,7 +319,7 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
                 MaterialPageRoute(builder: (_) => const MaintenanceAnalysisScreen()),
               ),
             ),
-          // تقرير البلاغات والأعطال (نفس تقرير قسم الإنتاج: بالماكينة والقسم والخط والفترة).
+          // تقرير البلاغات والأعطال (بالماكينة والقسم والخط والفترة) — هنا فقط، حُذف من قسم الإنتاج بطلب المالك 2026-12-27.
           if (isMaintenanceRole(role) || role == AppRole.admin)
             IconButton(
               icon: const Icon(Icons.analytics_outlined),
