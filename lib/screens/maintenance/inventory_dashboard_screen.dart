@@ -6,6 +6,7 @@ import '../../services/constants.dart';
 import '../../theme/app_theme.dart';
 import 'inventory_movements_screen.dart';
 import 'inventory_quick_movement_sheet.dart';
+import 'inventory_places_screen.dart';
 import 'inventory_screen.dart';
 import 'inventory_suppliers_screen.dart';
 import 'inventory_work_sites_screen.dart';
@@ -65,6 +66,7 @@ class InventoryDashboardScreen extends StatelessWidget {
             icon: const Icon(Icons.more_vert),
             onSelected: (screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen)),
             itemBuilder: (context) => const [
+              PopupMenuItem(value: InventoryPlacesScreen(), child: Text('أقسام المخزون والمكائن')),
               PopupMenuItem(value: InventoryMovementsScreen(), child: Text('سجل حركة المخزون')),
               PopupMenuItem(value: InventorySuppliersScreen(), child: Text('الموردون')),
               PopupMenuItem(value: InventoryWorkSitesScreen(), child: Text('مواقع العمل')),
@@ -77,9 +79,8 @@ class InventoryDashboardScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _QuickMovementBar(onTap: () => openQuickMovementSheet(context)),
-            const SizedBox(height: 14),
-            const Expanded(child: InventorySection()),
+            // الشريط يُمرَّر للقسم حتى يختفي وقت البحث (الكيبورد كان يغطي النتائج).
+            Expanded(child: InventorySection(header: _QuickMovementBar(onTap: () => openQuickMovementSheet(context)))),
           ],
         ),
       ),

@@ -22,6 +22,14 @@ class InventoryItem {
   final String? nameEn;
   final String? partNo;
   final String? maker;
+  /// النوع والمكينة من أقسام المخزون القابلة للتعديل [InventoryPlace] (طلب خالد 2026-12-27).
+  /// [category] يبقى اسم النوع نفسه نصًا.
+  final String? sectionId;
+  final String? machineId;
+  /// صور إضافية غير الصورة الرئيسية [imagePath].
+  final List<String> extraPhotos;
+  /// غير فارغ = الصنف يحتاج مراجعة (عدد أو اسم غير مؤكد).
+  final String? reviewNote;
 
   const InventoryItem({
     required this.id,
@@ -39,7 +47,36 @@ class InventoryItem {
     this.nameEn,
     this.partNo,
     this.maker,
+    this.sectionId,
+    this.machineId,
+    this.extraPhotos = const [],
+    this.reviewNote,
   });
+
+  /// نفس الصنف برصيد مختلف (تحديث متفائل بعد صرف/إرجاع قطعة).
+  InventoryItem withQuantity(int value) => InventoryItem(
+        id: id,
+        name: name,
+        category: category,
+        unit: unit,
+        quantity: value,
+        minQuantity: minQuantity,
+        notes: notes,
+        supplierId: supplierId,
+        supplierName: supplierName,
+        siteId: siteId,
+        siteName: siteName,
+        imagePath: imagePath,
+        nameEn: nameEn,
+        partNo: partNo,
+        maker: maker,
+        sectionId: sectionId,
+        machineId: machineId,
+        extraPhotos: extraPhotos,
+        reviewNote: reviewNote,
+      );
+
+  List<String> get allPhotos => [if (imagePath != null && imagePath!.isNotEmpty) imagePath!, ...extraPhotos];
 
   /// نص البحث: العربي والإنجليزي ورقم القطعة والشركة والفئة.
   String get searchText => [name, nameEn, partNo, maker, category].whereType<String>().join(' ');
@@ -63,6 +100,30 @@ class InventoryItem {
         nameEn: _blank(d['name_en']),
         partNo: _blank(d['part_no']),
         maker: _blank(d['maker']),
+        sectionId: d['section_id']?.toString(),
+        machineId: d['machine_id']?.toString(),
+        extraPhotos: ((d['extra_photos'] as List?) ?? const []).map((e) => e.toString()).toList(),
+        reviewNote: _blank(d['review_note']),
+      );
+}
+
+/// قسم من أقسام المخزون: مجموعة رئيسية (نوع بلا أب)، أو نوع قطعة داخل مجموعة،
+/// أو مكينة. راجع services/inventorySections.js على السيرفر.
+class InventoryPlace {
+  final String id;
+  final bool isMachine;
+  final String? parentId;
+  final String name;
+  final bool hidden;
+
+  const InventoryPlace({required this.id, required this.isMachine, this.parentId, required this.name, this.hidden = false});
+
+  factory InventoryPlace.fromApi(Map<String, dynamic> d) => InventoryPlace(
+        id: d['id'].toString(),
+        isMachine: d['kind'] == 'machine',
+        parentId: d['parent_id']?.toString(),
+        name: (d['name'] as String?) ?? '',
+        hidden: d['hidden'] == true,
       );
 }
 

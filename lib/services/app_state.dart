@@ -131,6 +131,8 @@ class AppState extends ChangeNotifier {
     permitsLoaded = false;
     permits.clear();
     inventoryItemsLoaded = false;
+    inventoryPlacesLoaded = false;
+    inventoryPlaces.clear();
     inventoryItems.clear();
     partRequestsLoaded = false;
     partRequests.clear();
@@ -575,6 +577,56 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // أقسام المخزون (الأنواع والمكائن) — ترتيبها من السيرفر.
+  final List<InventoryPlace> inventoryPlaces = [];
+  bool inventoryPlacesLoaded = false;
+
+  List<InventoryPlace> get inventoryGroups => inventoryPlaces.where((p) => !p.isMachine && p.parentId == null).toList();
+  List<InventoryPlace> get inventoryMachines => inventoryPlaces.where((p) => p.isMachine).toList();
+  List<InventoryPlace> inventoryTypesOf(String groupId) => inventoryPlaces.where((p) => p.parentId == groupId).toList();
+
+  Future<void> reloadInventoryPlaces() async {
+    if (!_attached) return;
+    try {
+      final data = await _api.get('/inventory/sections');
+      final list = (data['sections'] as List).cast<Map<String, dynamic>>();
+      inventoryPlaces
+        ..clear()
+        ..addAll(list.map(InventoryPlace.fromApi));
+      inventoryPlacesLoaded = true;
+      notifyListeners();
+    } catch (_) {
+      // بلا أقسام تبقى القائمة الكاملة والبحث شغالين.
+    }
+  }
+
+  Future<void> addInventoryPlace({required String name, required bool isMachine, String? parentId}) async {
+    await _api.post('/inventory/sections', {'kind': isMachine ? 'machine' : 'type', 'name': name, if (parentId != null) 'parentId': parentId});
+    await reloadInventoryPlaces();
+  }
+
+  Future<void> updateInventoryPlace(String id, Map<String, dynamic> changes) async {
+    await _api.patch('/inventory/sections/$id', changes);
+    // تغيير الاسم يحدّث فئة الأصناف على السيرفر، فنعيد تحميلها معها.
+    await Future.wait([reloadInventoryPlaces(), if (changes.containsKey('name')) reloadInventoryItems()]);
+  }
+
+  Future<void> reorderInventoryPlaces(List<String> ids) async {
+    await _api.post('/inventory/sections/reorder', {'ids': ids});
+    await reloadInventoryPlaces();
+  }
+
+  Future<void> removeInventoryPlace(String id) async {
+    await _api.delete('/inventory/sections/$id');
+    await reloadInventoryPlaces();
+  }
+
+  /// نقل أصناف دفعة واحدة. [place] فارغ = إزالة من القسم/المكينة.
+  Future<void> moveInventoryItems(List<String> ids, {required bool toMachine, InventoryPlace? place}) async {
+    await _api.post('/inventory/items/move', {'ids': ids, toMachine ? 'machineId' : 'sectionId': place?.id});
+    await reloadInventoryItems();
+  }
+
   Future<void> reloadPartRequests() => _loadPartRequestsFromCloud();
 
   Future<void> _loadPartRequestsFromCloud() async {
@@ -594,18 +646,6 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// فئات الأصناف المستخدمة سابقًا (بلا تكرار) — تُعرض كاقتراحات سريعة عند
-  /// إضافة صنف جديد، بنفس فكرة [previousTaskLocations] تمامًا.
-  List<String> get previousInventoryCategories {
-    final set = <String>{};
-    for (final i in inventoryItems) {
-      final c = i.category?.trim();
-      if (c != null && c.isNotEmpty) set.add(c);
-    }
-    final list = set.toList()..sort();
-    return list;
-  }
-
   Future<void> addInventoryItem({
     required String name,
     String? category,
@@ -619,8 +659,10 @@ class AppState extends ChangeNotifier {
     String? nameEn,
     String? partNo,
     String? maker,
+    Map<String, dynamic> extra = const {},
   }) async {
     final data = await _api.post('/inventory/items', {
+      ...extra,
       if (imageDataUrl != null) 'image': imageDataUrl,
       'name': name,
       if (nameEn != null) 'nameEn': nameEn,
@@ -654,8 +696,11 @@ class AppState extends ChangeNotifier {
     String? nameEn,
     String? partNo,
     String? maker,
+    // sectionId / machineId / reviewNote / addPhoto / removePhotos
+    Map<String, dynamic> extra = const {},
   }) async {
     final data = await _api.patch('/inventory/items/$id', {
+      ...extra,
       if (imageDataUrl != null) 'image': imageDataUrl,
       if (removeImage) 'removeImage': true,
       'name': name,
@@ -868,19 +913,7 @@ class AppState extends ChangeNotifier {
       final itemIdx = inventoryItems.indexWhere((e) => e.id == updated.itemId);
       if (itemIdx != -1) {
         final item = inventoryItems[itemIdx];
-        inventoryItems[itemIdx] = InventoryItem(
-          id: item.id,
-          name: item.name,
-          category: item.category,
-          unit: item.unit,
-          quantity: (item.quantity - updated.quantity).clamp(0, 1 << 31),
-          minQuantity: item.minQuantity,
-          notes: item.notes,
-          supplierId: item.supplierId,
-          supplierName: item.supplierName,
-          siteId: item.siteId,
-          siteName: item.siteName,
-        );
+        inventoryItems[itemIdx] = item.withQuantity((item.quantity - updated.quantity).clamp(0, 1 << 31));
       }
     }
     notifyListeners();
@@ -898,19 +931,7 @@ class AppState extends ChangeNotifier {
       final itemIdx = inventoryItems.indexWhere((e) => e.id == updated.itemId);
       if (itemIdx != -1) {
         final item = inventoryItems[itemIdx];
-        inventoryItems[itemIdx] = InventoryItem(
-          id: item.id,
-          name: item.name,
-          category: item.category,
-          unit: item.unit,
-          quantity: item.quantity + updated.quantity,
-          minQuantity: item.minQuantity,
-          notes: item.notes,
-          supplierId: item.supplierId,
-          supplierName: item.supplierName,
-          siteId: item.siteId,
-          siteName: item.siteName,
-        );
+        inventoryItems[itemIdx] = item.withQuantity(item.quantity + updated.quantity);
       }
     }
     notifyListeners();
@@ -1102,7 +1123,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// فئات العهدة المستخدمة سابقًا (بلا تكرار) — بنفس فكرة
-  /// [previousInventoryCategories] تمامًا.
+  /// [previousTaskLocations] تمامًا.
   List<String> get previousCustodyCategories {
     final set = <String>{};
     for (final i in custodyItems) {

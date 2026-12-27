@@ -14,6 +14,9 @@ import '../../services/auth_service.dart';
 import '../../services/constants.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../reference/reference_service.dart' show normalize, searchWords;
+import 'inventory_places_screen.dart';
+import 'inventory_quick_movement_sheet.dart';
 import 'part_request_form_screen.dart';
 
 /// قسم "المخزون والقطع" — تبويب مستقل بالتنقل السفلي (فُصل عن لوحة الصيانة
@@ -33,8 +36,16 @@ import 'part_request_form_screen.dart';
 /// القطع، والعهدة (عدة/معدات تُسلَّم وتُرجَع، راجع models/custody.dart).
 enum _InvTab { items, requests, custody }
 
+/// طريقة تصفح الأصناف: شجرة الأنواع، أو المكائن، أو القائمة الكاملة.
+enum _Browse { types, machines, all }
+
+/// قوائم سريعة غير مرتبطة بقسم.
+enum _Quick { review, low, unsorted }
+
 class InventorySection extends StatefulWidget {
-  const InventorySection({super.key});
+  /// ودجت اختياري أعلى القسم (حركة سريعة) — يختفي وقت البحث.
+  final Widget? header;
+  const InventorySection({super.key, this.header});
 
   @override
   State<InventorySection> createState() => _InventorySectionState();
@@ -42,19 +53,54 @@ class InventorySection extends StatefulWidget {
 
 class _InventorySectionState extends State<InventorySection> {
   _InvTab _tab = _InvTab.items;
-  String _categoryFilter = 'الكل';
-  String _search = '';
-  bool _showChart = false;
+  _Browse _browse = _Browse.types;
+  InventoryPlace? _place;
+  _Quick? _quick;
+  final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  final _selected = <String>{};
 
   @override
   void initState() {
     super.initState();
+    _searchFocus.addListener(_refresh);
     Future.microtask(() {
-      context.read<AppState>().reloadInventoryItems();
-      context.read<AppState>().reloadPartRequests();
-      context.read<AppState>().reloadCustodyItems();
+      if (!mounted) return;
+      final state = context.read<AppState>();
+      state.reloadInventoryPlaces();
+      state.reloadInventoryItems();
+      state.reloadPartRequests();
+      state.reloadCustodyItems();
     });
   }
+
+  @override
+  void dispose() {
+    _searchFocus.removeListener(_refresh);
+    _searchFocus.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  /// وقت البحث تختفي البطاقات والأزرار، فتأخذ النتائج كل المساحة فوق الكيبورد.
+  bool get _searching => _tab == _InvTab.items && (_searchFocus.hasFocus || _searchCtrl.text.trim().isNotEmpty);
+  bool get _insideList => _place != null || _quick != null;
+
+  void _closeSearch() {
+    _searchCtrl.clear();
+    _searchFocus.unfocus();
+    setState(() {});
+  }
+
+  void _backToBrowse() => setState(() {
+        _place = null;
+        _quick = null;
+        _selected.clear();
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -69,286 +115,432 @@ class _InventorySectionState extends State<InventorySection> {
     final canRequestParts = role == AppRole.admin || isMaintenanceRole(role) || role == AppRole.inventoryManager;
     final canDesign = role == AppRole.admin || role == AppRole.maintenanceManager || isDesigner(role);
 
-    final pendingDesignCount = state.partRequests.where((p) => p.status == PartRequestStatus.pendingDesign).length;
-    final pendingIssueCount = state.partRequests.where((p) => p.status == PartRequestStatus.pendingIssue).length;
-    final lowStockCount = state.inventoryItems.where((i) => i.isLow).length;
-    // "المواد المستهلكة" — إجمالي كمية طلبات القطع المصروفة فعليًا (issued)
-    // من قبل فريق الصيانة، عبر كل الوقت. قرار صريح من الإدارة: تبقى العهدة
-    // (custody_items) مرتبطة محاسبيًا بالصيانة رغم استقلال تبويبها، وهذه
-    // الإحصائية هي التعبير الملموس عن ذلك داخل تبويب المخزون نفسه.
-    final consumedTotal = state.partRequests
-        .where((p) => p.status == PartRequestStatus.issued)
-        .fold<int>(0, (sum, p) => sum + p.quantity);
-    final custodyOpenCount = state.custodyItems.where((c) => c.isAssigned).length;
+    final openRequests = state.partRequests.where((p) => p.status == PartRequestStatus.pendingDesign || p.status == PartRequestStatus.pendingIssue).length;
+    final searching = _searching;
+    final canPop = _tab != _InvTab.items || (!searching && !_insideList && _selected.isEmpty);
 
-    final categories = ['الكل', ...state.previousInventoryCategories];
-    final catalog = state.inventoryItems.where((i) {
-      if (_categoryFilter != 'الكل' && (i.category ?? '') != _categoryFilter) return false;
-      if (_search.trim().isEmpty) return true;
-      return i.name.toLowerCase().contains(_search.trim().toLowerCase());
-    }).toList();
-
-    return Stack(
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                KpiCard(value: ArabicFormat.number(state.inventoryItems.length), label: 'أصناف بالكتالوج', valueColor: AppColors.inventory),
-                const SizedBox(width: 10),
-                KpiCard(value: ArabicFormat.number(pendingIssueCount + pendingDesignCount), label: 'طلبات مفتوحة', valueColor: AppColors.inventory),
-                const SizedBox(width: 10),
-                KpiCard(
-                  value: ArabicFormat.number(lowStockCount),
-                  label: 'أصناف منخفضة',
-                  valueColor: lowStockCount > 0 ? const Color(0xFFB3261E) : AppColors.inventory,
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                KpiCard(value: ArabicFormat.number(consumedTotal), label: 'مواد مستهلكة صرفتها الصيانة', valueColor: AppColors.inventory),
-                const SizedBox(width: 10),
-                KpiCard(value: ArabicFormat.number(custodyOpenCount), label: 'عهدة بحوزة فنيين الآن', valueColor: AppColors.inventory),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(color: AppColors.divider, borderRadius: BorderRadius.circular(12)),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _InnerSegment(
-                      label: 'الأصناف',
-                      selected: _tab == _InvTab.items,
-                      onTap: () => setState(() => _tab = _InvTab.items),
-                    ),
-                  ),
-                  Expanded(
-                    child: _InnerSegment(
-                      label: 'طلبات القطع',
-                      badge: pendingDesignCount + pendingIssueCount,
-                      selected: _tab == _InvTab.requests,
-                      onTap: () => setState(() => _tab = _InvTab.requests),
-                    ),
-                  ),
-                  Expanded(
-                    child: _InnerSegment(
-                      label: 'العهدة',
-                      selected: _tab == _InvTab.custody,
-                      onTap: () => setState(() => _tab = _InvTab.custody),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            if (state.inventoryItemsError != null && _tab == _InvTab.items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: InfoNote(text: state.inventoryItemsError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
-              ),
-            if (state.partRequestsError != null && _tab == _InvTab.requests)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: InfoNote(text: state.partRequestsError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
-              ),
-            if (state.custodyItemsError != null && _tab == _InvTab.custody)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: InfoNote(text: state.custodyItemsError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
-              ),
-            if (_tab == _InvTab.items) ...[
-              TextField(
-                onChanged: (v) => setState(() => _search = v),
-                decoration: InputDecoration(
-                  hintText: 'ابحث عن صنف...',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  filled: true,
-                  fillColor: AppColors.surface,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.border)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.border)),
-                ),
-              ),
-              if (categories.length > 1) ...[
-                const SizedBox(height: 10),
-                SizedBox(
-                  height: 34,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: categories.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                    itemBuilder: (context, i) {
-                      final c = categories[i];
-                      final selected = c == _categoryFilter;
-                      return ChoiceChip(
-                        label: Text(c, style: const TextStyle(fontSize: 12)),
-                        selected: selected,
-                        selectedColor: AppColors.inventory.withOpacity(0.16),
-                        labelStyle: TextStyle(color: selected ? AppColors.inventory : AppColors.textSecondary, fontWeight: FontWeight.w600),
-                        onSelected: (_) => setState(() => _categoryFilter = c),
-                      );
-                    },
-                  ),
-                ),
-              ],
-              if (state.inventoryItems.length > 1) ...[
-                const SizedBox(height: 10),
-                InkWell(
-                  onTap: () => setState(() => _showChart = !_showChart),
-                  borderRadius: BorderRadius.circular(10),
+    return PopScope(
+      canPop: canPop,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_selected.isNotEmpty) {
+          setState(_selected.clear);
+        } else if (searching) {
+          _closeSearch();
+        } else {
+          _backToBrowse();
+        }
+      },
+      child: Stack(
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!searching) ...[
+                Container(
+                  key: const ValueKey('inv_tabs'),
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(color: AppColors.divider, borderRadius: BorderRadius.circular(12)),
                   child: Row(
                     children: [
-                      Icon(_showChart ? Icons.expand_less : Icons.bar_chart_outlined, size: 18, color: AppColors.inventory),
-                      const SizedBox(width: 6),
-                      Text('توزيع الأصناف حسب الفئة', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.inventory)),
+                      Expanded(child: _InnerSegment(label: 'الأصناف', selected: _tab == _InvTab.items, onTap: () => setState(() => _tab = _InvTab.items))),
+                      Expanded(
+                        child: _InnerSegment(label: 'طلبات القطع', badge: openRequests, selected: _tab == _InvTab.requests, onTap: () => setState(() => _tab = _InvTab.requests)),
+                      ),
+                      Expanded(child: _InnerSegment(label: 'العهدة', selected: _tab == _InvTab.custody, onTap: () => setState(() => _tab = _InvTab.custody))),
                     ],
                   ),
                 ),
-                if (_showChart) ...[
-                  const SizedBox(height: 8),
-                  _CategoryDistributionChart(items: state.inventoryItems),
-                ],
+                const SizedBox(key: ValueKey('inv_tabs_gap'), height: 10),
               ],
-              const SizedBox(height: 10),
+              if (_tab == _InvTab.items) _buildSearchField(),
+              if (_tab == _InvTab.items) const SizedBox(key: ValueKey('inv_search_gap'), height: 10),
+              Expanded(
+                key: const ValueKey('inv_body'),
+                child: _tab == _InvTab.items
+                    ? _buildItemsBody(context, state, searching: searching, canManage: canManage, canRequestParts: canRequestParts)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_tab == _InvTab.requests && state.partRequestsError != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: InfoNote(text: state.partRequestsError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
+                            ),
+                          if (_tab == _InvTab.custody && state.custodyItemsError != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: InfoNote(text: state.custodyItemsError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
+                            ),
+                          Expanded(
+                            child: _tab == _InvTab.requests
+                                ? _buildRequestsList(context, state, canManage: canManage, canDesign: canDesign, currentUserId: currentUser?.uid)
+                                : _buildCustodyList(context, state, canManage: canManage),
+                          ),
+                          const SizedBox(height: 64),
+                        ],
+                      ),
+              ),
+              if (_tab == _InvTab.items && _selected.isNotEmpty) _buildSelectionBar(context),
             ],
-            Expanded(
+          ),
+          if (!searching && _selected.isEmpty)
+            Positioned(
+              bottom: 4,
+              left: 4,
               child: _tab == _InvTab.items
-                  ? _buildCatalogList(context, catalog, canManage: canManage, canRequestParts: canRequestParts)
-                  : (_tab == _InvTab.requests
-                      ? _buildRequestsList(context, state, canManage: canManage, canDesign: canDesign, currentUserId: currentUser?.uid)
-                      : _buildCustodyList(context, state, canManage: canManage)),
-            ),
-            const SizedBox(height: 64),
-          ],
-        ),
-        Positioned(
-          bottom: 4,
-          left: 4,
-          child: _tab == _InvTab.items
-              ? (canManage
-                  ? FloatingActionButton.extended(
-                      heroTag: 'inv_add_item',
-                      backgroundColor: AppColors.inventory,
-                      onPressed: () => _openItemForm(context),
-                      icon: const Icon(Icons.add, color: Colors.white),
-                      label: const Text('صنف جديد', style: TextStyle(color: Colors.white)),
-                    )
-                  : const SizedBox.shrink())
-              : (_tab == _InvTab.requests
-                  ? (canRequestParts
+                  ? (canManage
                       ? FloatingActionButton.extended(
-                          heroTag: 'inv_add_request',
+                          heroTag: 'inv_add_item',
                           backgroundColor: AppColors.inventory,
-                          onPressed: () => openPartRequestSheet(context),
+                          onPressed: () => _openItemForm(
+                            context,
+                            defaultSectionId: _place?.isMachine == false ? _place!.id : null,
+                            defaultMachineId: _place?.isMachine == true ? _place!.id : null,
+                          ),
                           icon: const Icon(Icons.add, color: Colors.white),
-                          label: const Text('طلب قطعة', style: TextStyle(color: Colors.white)),
+                          label: const Text('صنف جديد', style: TextStyle(color: Colors.white)),
                         )
                       : const SizedBox.shrink())
-                  : (canManage
-                      ? FloatingActionButton.extended(
-                          heroTag: 'inv_add_custody',
-                          backgroundColor: AppColors.inventory,
-                          onPressed: () => _openCustodyItemForm(context),
-                          icon: const Icon(Icons.add, color: Colors.white),
-                          label: const Text('عدة جديدة', style: TextStyle(color: Colors.white)),
-                        )
-                      : const SizedBox.shrink())),
-        ),
-      ],
+                  : (_tab == _InvTab.requests
+                      ? (canRequestParts
+                          ? FloatingActionButton.extended(
+                              heroTag: 'inv_add_request',
+                              backgroundColor: AppColors.inventory,
+                              onPressed: () => openPartRequestSheet(context),
+                              icon: const Icon(Icons.add, color: Colors.white),
+                              label: const Text('طلب قطعة', style: TextStyle(color: Colors.white)),
+                            )
+                          : const SizedBox.shrink())
+                      : (canManage
+                          ? FloatingActionButton.extended(
+                              heroTag: 'inv_add_custody',
+                              backgroundColor: AppColors.inventory,
+                              onPressed: () => _openCustodyItemForm(context),
+                              icon: const Icon(Icons.add, color: Colors.white),
+                              label: const Text('عدة جديدة', style: TextStyle(color: Colors.white)),
+                            )
+                          : const SizedBox.shrink())),
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _buildCatalogList(BuildContext context, List<InventoryItem> items, {required bool canManage, required bool canRequestParts}) {
-    final state = context.read<AppState>();
+  Widget _buildSearchField() {
+    return TextField(
+      key: const ValueKey('inv_search'),
+      controller: _searchCtrl,
+      focusNode: _searchFocus,
+      textInputAction: TextInputAction.search,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        hintText: 'ابحث بالاسم أو رقم القطعة أو المكينة',
+        prefixIcon: const Icon(Icons.search, size: 20),
+        suffixIcon: _searching ? IconButton(tooltip: 'إغلاق البحث', icon: const Icon(Icons.close, size: 20), onPressed: _closeSearch) : null,
+        filled: true,
+        fillColor: AppColors.surface,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.border)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.border)),
+      ),
+    );
+  }
+
+  Widget _buildItemsBody(BuildContext context, AppState state, {required bool searching, required bool canManage, required bool canRequestParts}) {
     if (!state.inventoryItemsLoaded && state.inventoryItemsError == null) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (items.isEmpty) {
-      return Center(
-        child: Text(
-          canManage ? 'لا توجد أصناف بعد — اضغط "صنف جديد" للإضافة' : 'لا توجد أصناف مطابقة',
-          style: const TextStyle(color: AppColors.textMuted),
+    final byId = {for (final p in state.inventoryPlaces) p.id: p};
+    Widget card(InventoryItem i) => _buildItemCard(context, i, machine: byId[i.machineId]?.name, canManage: canManage, canRequestParts: canRequestParts);
+
+    if (searching) {
+      final words = searchWords(_searchCtrl.text);
+      final found = words.isEmpty
+          ? state.inventoryItems
+          : state.inventoryItems.where((i) {
+              final group = byId[byId[i.sectionId]?.parentId]?.name;
+              final text = normalize([i.searchText, byId[i.machineId]?.name, group].whereType<String>().join(' '));
+              return words.every(text.contains);
+            }).toList();
+      return _list([
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Text(
+            found.isEmpty ? 'لا توجد قطعة بهذا الاسم. جرّب كلمة أقصر أو رقم القطعة' : 'النتائج: ${ArabicFormat.number(found.length)}',
+            style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+          ),
         ),
-      );
+      ], found, card);
     }
+
+    if (_insideList) {
+      final place = _place == null ? null : (byId[_place!.id] ?? _place!);
+      final title = place?.name ?? switch (_quick!) { _Quick.review => 'تحتاج مراجعة', _Quick.low => 'كمية منخفضة', _Quick.unsorted => 'غير مصنّف' };
+      final items = state.inventoryItems.where((i) {
+        if (place != null) return (place.isMachine ? i.machineId : i.sectionId) == place.id;
+        return switch (_quick!) { _Quick.review => i.reviewNote != null, _Quick.low => i.isLow, _Quick.unsorted => i.sectionId == null };
+      }).toList();
+      final top = <Widget>[
+        Row(
+          children: [
+            IconButton(tooltip: 'رجوع', icon: const Icon(Icons.arrow_back), onPressed: _backToBrowse),
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            Text('${ArabicFormat.number(items.length)} صنف', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+          ],
+        ),
+        if (items.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد أصناف هنا بعد', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted))),
+      ];
+      // داخل المكينة: الأصناف مجمّعة حسب النوع بترتيب الأقسام نفسه.
+      if (place != null && place.isMachine) {
+        final order = {for (var n = 0; n < state.inventoryPlaces.length; n++) state.inventoryPlaces[n].id: n};
+        items.sort((a, b) => (order[a.sectionId] ?? 9999).compareTo(order[b.sectionId] ?? 9999));
+        final rows = <Object>[];
+        String? last;
+        for (final i in items) {
+          final type = i.category ?? 'غير مصنّف';
+          if (type != last) rows.add(type);
+          last = type;
+          rows.add(i);
+        }
+        return _list(top, rows, (r) => r is InventoryItem ? card(r) : Text(r as String, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.inventory)));
+      }
+      return _list(top, items, card);
+    }
+
+    return _buildBrowse(context, state, card: card, canManage: canManage);
+  }
+
+  Widget _list<T>(List<Widget> top, List<T> rows, Widget Function(T) build) {
     return RefreshIndicator(
-      onRefresh: () => state.reloadInventoryItems(),
+      onRefresh: () => context.read<AppState>().reloadInventoryItems(),
       child: ListView.separated(
-        itemCount: items.length,
+        // مفتاح لكل قائمة: القسم الجديد يبدأ من أوله، والرجوع يعيد لنفس مكان التصفح.
+        key: PageStorageKey('inv-${_searching ? 'q${_searchCtrl.text}' : '${_browse.name}-${_place?.id}-${_quick?.name}'}'),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.only(bottom: 76),
+        itemCount: top.length + rows.length,
         separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, i) {
-          final item = items[i];
-          return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              border: Border.all(color: item.isLow ? const Color(0xFFB3261E).withOpacity(0.4) : AppColors.border),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
+        itemBuilder: (_, i) => i < top.length ? top[i] : build(rows[i - top.length]),
+      ),
+    );
+  }
+
+  Widget _buildBrowse(BuildContext context, AppState state, {required Widget Function(InventoryItem) card, required bool canManage}) {
+    final items = state.inventoryItems;
+    final typeCount = <String, int>{};
+    final machineCount = <String, int>{};
+    for (final i in items) {
+      if (i.sectionId != null) typeCount[i.sectionId!] = (typeCount[i.sectionId!] ?? 0) + 1;
+      if (i.machineId != null) machineCount[i.machineId!] = (machineCount[i.machineId!] ?? 0) + 1;
+    }
+    final low = items.where((i) => i.isLow).length;
+    final review = items.where((i) => i.reviewNote != null).length;
+    final unsorted = items.where((i) => i.sectionId == null).length;
+    // "المواد المستهلكة" — إجمالي كمية طلبات القطع المصروفة فعليًا. قرار صريح من
+    // الإدارة: تبقى العهدة مرتبطة محاسبيًا بالصيانة رغم استقلال تبويبها.
+    final consumed = state.partRequests.where((p) => p.status == PartRequestStatus.issued).fold<int>(0, (sum, p) => sum + p.quantity);
+    final custodyOpen = state.custodyItems.where((c) => c.isAssigned).length;
+
+    void open({InventoryPlace? place, _Quick? quick}) => setState(() {
+          _place = place;
+          _quick = quick;
+        });
+
+    final top = <Widget>[
+      if (state.inventoryItemsError != null) InfoNote(text: state.inventoryItemsError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
+      if (widget.header != null) widget.header!,
+      Row(
+        children: [
+          KpiCard(value: ArabicFormat.number(items.length), label: 'أصناف', valueColor: AppColors.inventory),
+          const SizedBox(width: 10),
+          KpiCard(value: ArabicFormat.number(consumed), label: 'قطع صرفتها الصيانة', valueColor: AppColors.inventory),
+          const SizedBox(width: 10),
+          KpiCard(value: ArabicFormat.number(custodyOpen), label: 'عهدة مع الفنيين', valueColor: AppColors.inventory),
+        ],
+      ),
+      if (canManage && review > 0)
+        _PlaceRow(name: 'تحتاج مراجعة', count: review, icon: Icons.rate_review_outlined, color: AppColors.warningText, boxed: true, onTap: () => open(quick: _Quick.review)),
+      if (low > 0) _PlaceRow(name: 'كمية منخفضة', count: low, icon: Icons.trending_down, color: const Color(0xFFB3261E), boxed: true, onTap: () => open(quick: _Quick.low)),
+      Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              spacing: 8,
               children: [
-                if (item.imagePath != null && item.imagePath!.isNotEmpty) ...[
-                  _InventoryItemThumb(url: '$kApiOrigin${item.imagePath}'),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(child: Text(item.name, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold))),
-                          if (item.isLow) const StatusPill(label: 'منخفض', color: Color(0xFFB3261E), background: Color(0x14B3261E)),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        [
-                          if (item.nameEn != null) item.nameEn!,
-                          if (item.partNo != null) '#${item.partNo}',
-                          if (item.category != null && item.category!.isNotEmpty) item.category!,
-                          '${ArabicFormat.number(item.quantity)} ${item.unit}',
-                        ].join(' — '),
-                        style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                      ),
-                      if ((item.supplierName != null && item.supplierName!.isNotEmpty) || (item.siteName != null && item.siteName!.isNotEmpty)) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          [
-                            if (item.supplierName != null && item.supplierName!.isNotEmpty) 'المورّد: ${item.supplierName}',
-                            if (item.siteName != null && item.siteName!.isNotEmpty) 'الموقع: ${item.siteName}',
-                          ].join('  •  '),
-                          style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
-                        ),
-                      ],
-                    ],
+                for (final b in _Browse.values)
+                  ChoiceChip(
+                    label: Text(switch (b) { _Browse.types => 'حسب النوع', _Browse.machines => 'حسب المكينة', _Browse.all => 'الكل' }, style: const TextStyle(fontSize: 12.5)),
+                    selected: _browse == b,
+                    showCheckmark: false,
+                    selectedColor: AppColors.inventory.withOpacity(0.16),
+                    labelStyle: TextStyle(color: _browse == b ? AppColors.inventory : AppColors.textSecondary, fontWeight: FontWeight.w600),
+                    onSelected: (_) => setState(() => _browse = b),
                   ),
-                ),
-                if (canRequestParts)
-                  IconButton(
-                    tooltip: 'طلب هذه القطعة',
-                    icon: const Icon(Icons.add_shopping_cart_outlined, size: 19, color: AppColors.inventory),
-                    onPressed: () => openPartRequestSheet(context, preselected: item),
-                  ),
-                if (canManage) ...[
-                  IconButton(
-                    icon: const Icon(Icons.edit_outlined, size: 19, color: AppColors.textMuted),
-                    onPressed: () => _openItemForm(context, existing: item),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline, size: 19, color: Color(0xFFB3261E)),
-                    onPressed: () => _confirmDeleteItem(context, item),
-                  ),
-                ],
               ],
             ),
-          );
-        },
+          ),
+          if (canManage && _browse != _Browse.all)
+            IconButton(
+              tooltip: 'تعديل الأقسام',
+              icon: const Icon(Icons.tune, color: AppColors.inventory),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => InventoryPlacesScreen(showMachines: _browse == _Browse.machines))),
+            ),
+        ],
+      ),
+    ];
+
+    if (_browse == _Browse.all) return _list(top, items, card);
+
+    // غير المدير لا يرى الأقسام الفارغة، والقسم المخفي يظهر فقط لو فيه أصناف.
+    bool visible(InventoryPlace p, int count) => count > 0 || (canManage && !p.hidden);
+    final rows = <Widget>[];
+    if (_browse == _Browse.machines) {
+      final list = state.inventoryMachines.where((m) => visible(m, machineCount[m.id] ?? 0)).toList();
+      if (list.isNotEmpty) {
+        rows.add(_PlaceBox(children: [
+          for (final m in list) _PlaceRow(name: m.name, count: machineCount[m.id] ?? 0, icon: Icons.precision_manufacturing_outlined, onTap: () => open(place: m)),
+        ]));
+      }
+    } else {
+      for (final g in state.inventoryGroups) {
+        final direct = typeCount[g.id] ?? 0;
+        final types = state.inventoryTypesOf(g.id).where((t) => visible(t, typeCount[t.id] ?? 0)).toList();
+        if (types.isEmpty && !visible(g, direct)) continue;
+        final total = types.fold<int>(direct, (s, t) => s + (typeCount[t.id] ?? 0));
+        rows.add(_PlaceBox(
+          title: g.name,
+          count: total,
+          children: [
+            if (types.isEmpty) _PlaceRow(name: g.name, count: direct, icon: Icons.category_outlined, onTap: () => open(place: g)),
+            for (final t in types) _PlaceRow(name: t.name, count: typeCount[t.id] ?? 0, onTap: () => open(place: t)),
+          ],
+        ));
+      }
+      if (unsorted > 0) rows.add(_PlaceRow(name: 'غير مصنّف', count: unsorted, icon: Icons.help_outline, boxed: true, onTap: () => open(quick: _Quick.unsorted)));
+    }
+    return _list(top, rows, (w) => w);
+  }
+
+  Widget _buildSelectionBar(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      color: AppColors.background,
+      child: Row(
+        children: [
+          IconButton(tooltip: 'إلغاء التحديد', icon: const Icon(Icons.close), onPressed: () => setState(_selected.clear)),
+          Expanded(child: Text('محدد: ${ArabicFormat.number(_selected.length)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+          TextButton(onPressed: () => _moveSelected(context, toMachine: false), child: const Text('نقل لنوع')),
+          TextButton(onPressed: () => _moveSelected(context, toMachine: true), child: const Text('ربط بمكينة')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _moveSelected(BuildContext context, {required bool toMachine}) async {
+    final state = context.read<AppState>();
+    final messenger = ScaffoldMessenger.of(context);
+    final pick = await pickInventoryPlace(context, machines: toMachine, emptyLabel: toMachine ? 'بدون مكينة' : 'غير مصنّف', markCurrent: false);
+    if (pick == null) return;
+    try {
+      final count = _selected.length;
+      await state.moveInventoryItems(_selected.toList(), toMachine: toMachine, place: pick.place);
+      if (!mounted) return;
+      setState(_selected.clear);
+      messenger.showSnackBar(SnackBar(content: Text('تم نقل ${ArabicFormat.number(count)} إلى: ${pick.place?.name ?? (toMachine ? 'بدون مكينة' : 'غير مصنّف')}')));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('تعذّر النقل: $e')));
+    }
+  }
+
+  Widget _buildItemCard(BuildContext context, InventoryItem item, {String? machine, required bool canManage, required bool canRequestParts}) {
+    final selected = _selected.contains(item.id);
+    void toggle() => setState(() => selected ? _selected.remove(item.id) : _selected.add(item.id));
+    final photos = item.allPhotos;
+    final sub = [
+      if (item.nameEn != null) item.nameEn!,
+      if (item.partNo != null) '#${item.partNo}',
+      if (item.maker != null) item.maker!,
+    ].join(' · ');
+    final place = [item.category ?? 'غير مصنّف', if (machine != null) machine].join(' · ');
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onLongPress: canManage ? toggle : null,
+      onTap: _selected.isNotEmpty ? toggle : (canManage ? () => _openItemForm(context, existing: item) : null),
+      child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 12, 4, 12),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.inventory.withOpacity(0.08) : AppColors.surface,
+          border: Border.all(color: selected ? AppColors.inventory : (item.isLow ? const Color(0xFFB3261E).withOpacity(0.4) : AppColors.border)),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            if (photos.isNotEmpty) ...[
+              _InventoryItemThumb(urls: [for (final p in photos) '$kApiOrigin$p']),
+              const SizedBox(width: 12),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_isolateCodes(item.name), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold)),
+                  if (sub.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(sub, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  ],
+                  const SizedBox(height: 2),
+                  Text(place, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      StatusPill(
+                        label: '${ArabicFormat.number(item.quantity)} ${item.unit}',
+                        color: item.isLow || item.quantity == 0 ? const Color(0xFFB3261E) : AppColors.inventory,
+                        background: item.isLow || item.quantity == 0 ? const Color(0x14B3261E) : AppColors.inventory.withOpacity(0.1),
+                      ),
+                      if (canManage && item.reviewNote != null) StatusPill(label: 'راجع', color: AppColors.warningText, background: AppColors.warningText.withOpacity(0.1)),
+                    ],
+                  ),
+                  if (canManage && item.reviewNote != null) ...[
+                    const SizedBox(height: 4),
+                    Text(item.reviewNote!, style: const TextStyle(fontSize: 11.5, color: AppColors.warningText)),
+                  ],
+                  if ((item.supplierName ?? '').isNotEmpty || (item.siteName ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      [
+                        if ((item.supplierName ?? '').isNotEmpty) 'المورّد: ${item.supplierName}',
+                        if ((item.siteName ?? '').isNotEmpty) 'الموقع: ${item.siteName}',
+                      ].join('  •  '),
+                      style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (canRequestParts && _selected.isEmpty)
+              IconButton(
+                tooltip: 'طلب هذه القطعة',
+                icon: const Icon(Icons.add_shopping_cart_outlined, size: 20, color: AppColors.inventory),
+                onPressed: () => openPartRequestSheet(context, preselected: item),
+              ),
+            if (canManage && _selected.isEmpty)
+              PopupMenuButton<VoidCallback>(
+                tooltip: 'خيارات الصنف',
+                icon: const Icon(Icons.more_vert, size: 20, color: AppColors.textMuted),
+                onSelected: (run) => run(),
+                itemBuilder: (_) => [
+                  PopupMenuItem(value: () => _openItemForm(context, existing: item), child: const Text('تعديل')),
+                  PopupMenuItem(value: () => openQuickMovementSheet(context, preselected: item), child: const Text('توريد أو صرف أو جرد')),
+                  PopupMenuItem(value: toggle, child: const Text('تحديد للنقل')),
+                  PopupMenuItem(value: () => _confirmDeleteItem(context, item), child: const Text('حذف', style: TextStyle(color: Color(0xFFB3261E)))),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -394,11 +586,15 @@ class _InventorySectionState extends State<InventorySection> {
   // نماذج/حوارات
   // -------------------------------------------------------------------
 
-  Future<void> _openItemForm(BuildContext context, {InventoryItem? existing}) async {
+  Future<void> _openItemForm(BuildContext context, {InventoryItem? existing, String? defaultSectionId, String? defaultMachineId}) async {
     final appState = context.read<AppState>();
-    final categories = appState.previousInventoryCategories;
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final categoryCtrl = TextEditingController(text: existing?.category ?? '');
+    String? sectionId = existing == null ? defaultSectionId : existing.sectionId;
+    String? machineId = existing == null ? defaultMachineId : existing.machineId;
+    bool reviewed = false;
+    final removedExtras = <String>{};
+    Uint8List? extraBytes;
+    String? extraDataUrl;
     final unitCtrl = TextEditingController(text: existing?.unit ?? 'قطعة');
     final quantityCtrl = TextEditingController(text: (existing?.quantity ?? 0).toString());
     final minQuantityCtrl = TextEditingController(text: existing?.minQuantity?.toString() ?? '');
@@ -415,7 +611,7 @@ class _InventorySectionState extends State<InventorySection> {
     String? photoDataUrl;
     bool removePhoto = false;
 
-    Future<void> pickItemPhoto(void Function(void Function()) setSheetState, ImageSource source) async {
+    Future<void> pickItemPhoto(void Function(void Function()) setSheetState, ImageSource source, {bool extra = false}) async {
       try {
         final picked = await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 85);
         if (picked == null) return;
@@ -423,9 +619,15 @@ class _InventorySectionState extends State<InventorySection> {
         final lower = picked.name.toLowerCase();
         final ext = lower.endsWith('.png') ? 'png' : (lower.endsWith('.webp') ? 'webp' : 'jpeg');
         setSheetState(() {
-          photoBytes = bytes;
-          photoDataUrl = 'data:image/$ext;base64,${base64Encode(bytes)}';
-          removePhoto = false;
+          final url = 'data:image/$ext;base64,${base64Encode(bytes)}';
+          if (extra) {
+            extraBytes = bytes;
+            extraDataUrl = url;
+          } else {
+            photoBytes = bytes;
+            photoDataUrl = url;
+            removePhoto = false;
+          }
         });
       } catch (e) {
         setSheetState(() => error = 'تعذّر اختيار الصورة: $e');
@@ -503,6 +705,41 @@ class _InventorySectionState extends State<InventorySection> {
                       ],
                     );
                   }),
+                  if (existing != null) ...[
+                    const SizedBox(height: 12),
+                    const Align(alignment: Alignment.centerRight, child: Text('صور إضافية', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: 72,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          for (final p in existing.extraPhotos.where((p) => !removedExtras.contains(p)))
+                            _ExtraPhoto(
+                              image: Image.network('$kApiOrigin$p', width: 72, height: 72, cacheWidth: 216, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image_outlined, color: AppColors.textMuted)),
+                              onRemove: () => setSheetState(() => removedExtras.add(p)),
+                            ),
+                          if (extraBytes != null)
+                            _ExtraPhoto(
+                              image: Image.memory(extraBytes!, width: 72, height: 72, fit: BoxFit.cover),
+                              onRemove: () => setSheetState(() {
+                                extraBytes = null;
+                                extraDataUrl = null;
+                              }),
+                            )
+                          else
+                            SizedBox(
+                              width: 72,
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                                onPressed: () => pickItemPhoto(setSheetState, ImageSource.gallery, extra: true),
+                                child: const Icon(Icons.add_a_photo_outlined, color: AppColors.inventory, semanticLabel: 'إضافة صورة'),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   const Align(alignment: Alignment.centerRight, child: Text('اسم الصنف', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                   const SizedBox(height: 6),
@@ -520,19 +757,9 @@ class _InventorySectionState extends State<InventorySection> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Align(alignment: Alignment.centerRight, child: Text('الفئة (اختياري)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                  const SizedBox(height: 6),
-                  TextField(controller: categoryCtrl, decoration: _fieldDecoration(hint: 'مثال: قطع كهربائية')),
-                  if (categories.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: categories
-                          .map((c) => ActionChip(label: Text(c, style: const TextStyle(fontSize: 12)), onPressed: () => setSheetState(() => categoryCtrl.text = c)))
-                          .toList(),
-                    ),
-                  ],
+                  _PlaceField(label: 'النوع', emptyLabel: 'غير مصنّف', isMachine: false, value: sectionId, fallback: existing?.category, onChanged: (v) => setSheetState(() => sectionId = v)),
+                  const SizedBox(height: 12),
+                  _PlaceField(label: 'المكينة (اختياري)', emptyLabel: 'بدون مكينة', isMachine: true, value: machineId, onChanged: (v) => setSheetState(() => machineId = v)),
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -600,6 +827,17 @@ class _InventorySectionState extends State<InventorySection> {
                   const Align(alignment: Alignment.centerRight, child: Text('ملاحظات (اختياري)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
                   const SizedBox(height: 6),
                   TextField(controller: notesCtrl, minLines: 2, maxLines: 3, decoration: _fieldDecoration()),
+                  if (existing?.reviewNote != null) ...[
+                    const SizedBox(height: 12),
+                    InfoNote(text: existing!.reviewNote!, color: AppColors.warningText, icon: Icons.rate_review_outlined),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: reviewed,
+                      onChanged: (v) => setSheetState(() => reviewed = v ?? false),
+                      title: const Text('راجعته وبياناته صحيحة', style: TextStyle(fontSize: 13.5)),
+                    ),
+                  ],
                   if (error != null) ...[
                     const SizedBox(height: 10),
                     InfoNote(text: error!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
@@ -622,7 +860,15 @@ class _InventorySectionState extends State<InventorySection> {
                                   try {
                                     final qty = int.tryParse(quantityCtrl.text.trim()) ?? 0;
                                     final minQty = minQuantityCtrl.text.trim().isEmpty ? null : int.tryParse(minQuantityCtrl.text.trim());
-                                    final category = categoryCtrl.text.trim().isEmpty ? null : categoryCtrl.text.trim();
+                                    final category = existing?.category;
+                                    final extra = <String, dynamic>{
+                                      // لو لم تُحمَّل الأقسام (انقطاع) لا نرسلها، فيبقى مكان الصنف كما هو.
+                                      if (appState.inventoryPlacesLoaded) 'sectionId': sectionId,
+                                      if (appState.inventoryPlacesLoaded) 'machineId': machineId,
+                                      if (reviewed) 'reviewNote': null,
+                                      if (removedExtras.isNotEmpty) 'removePhotos': removedExtras.toList(),
+                                      if (extraDataUrl != null) 'addPhoto': extraDataUrl,
+                                    };
                                     final unit = unitCtrl.text.trim().isEmpty ? 'قطعة' : unitCtrl.text.trim();
                                     final notes = notesCtrl.text.trim().isEmpty ? null : notesCtrl.text.trim();
                                     if (existing == null) {
@@ -639,6 +885,7 @@ class _InventorySectionState extends State<InventorySection> {
                                         nameEn: nameEnCtrl.text.trim(),
                                         partNo: partNoCtrl.text.trim(),
                                         maker: makerCtrl.text.trim(),
+                                        extra: extra,
                                       );
                                     } else {
                                       await appState.updateInventoryItem(
@@ -655,6 +902,7 @@ class _InventorySectionState extends State<InventorySection> {
                                         nameEn: nameEnCtrl.text.trim(),
                                         partNo: partNoCtrl.text.trim(),
                                         maker: makerCtrl.text.trim(),
+                                        extra: extra,
                                         removeImage: removePhoto,
                                       );
                                     }
@@ -1567,76 +1815,6 @@ InputDecoration _fieldDecoration({String? hint}) {
   );
 }
 
-/// توزيع أصناف الكتالوج حسب الفئة — قائمة أشرطة نسبية بلون واحد فقط (لون
-/// المخزون AppColors.inventory) بدرجة شفافية ثابتة، لا بتعدد الألوان — يطابق
-/// هوية التطبيق البصرية التي تعتمد لونًا مميزًا واحدًا لكل قسم بدل الرسوم
-/// البيانية متعددة الألوان التقليدية. بلا أي حزمة رسم بياني خارجية — Container
-/// بسيط يكفي لهذا الغرض، ويطابق أسلوب التطبيق بلا تبعيات جديدة.
-class _CategoryDistributionChart extends StatelessWidget {
-  final List<InventoryItem> items;
-  const _CategoryDistributionChart({required this.items});
-
-  @override
-  Widget build(BuildContext context) {
-    final counts = <String, int>{};
-    for (final i in items) {
-      final c = (i.category != null && i.category!.trim().isNotEmpty) ? i.category!.trim() : 'غير مصنّف';
-      counts[c] = (counts[c] ?? 0) + 1;
-    }
-    final total = items.length;
-    final entries = counts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    // أعلى ٦ فئات فقط، والباقي يُجمَع في "أخرى" حتى لا تطول القائمة بلا فائدة
-    // لو كانت الفئات كثيرة جدًا.
-    var shown = entries;
-    if (entries.length > 6) {
-      final top = entries.take(6).toList();
-      final restTotal = entries.skip(6).fold<int>(0, (s, e) => s + e.value);
-      shown = [...top, MapEntry('أخرى', restTotal)];
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(14)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (int idx = 0; idx < shown.length; idx++) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Text(shown[idx].key, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  '${ArabicFormat.number(shown[idx].value)} (${total == 0 ? 0 : (shown[idx].value * 100 / total).round()}٪)',
-                  style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: LayoutBuilder(
-                builder: (context, constraints) => Stack(
-                  children: [
-                    Container(height: 8, width: constraints.maxWidth, color: AppColors.divider),
-                    Container(
-                      height: 8,
-                      width: constraints.maxWidth * (total == 0 ? 0.0 : shown[idx].value / total),
-                      color: AppColors.inventory,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (idx != shown.length - 1) const SizedBox(height: 10),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class _InnerSegment extends StatelessWidget {
   final String label;
   final bool selected;
@@ -1828,32 +2006,251 @@ class _PartRequestCard extends StatelessWidget {
 
 
 /// صورة مصغّرة لصنف المخزون (تُفتح بملء الشاشة عند الضغط).
+/// يعزل الأرقام والموديلات اللاتينية داخل الاسم العربي حتى لا ينعكس ترتيبها
+/// (6004-2Z/C3 كانت تظهر 2Z/C3-6004).
+String _isolateCodes(String s) => s.replaceAllMapped(RegExp(r'[0-9A-Za-z][0-9A-Za-z\-/.,×*+ ]*[0-9A-Za-z]'), (m) => '\u2066${m[0]}\u2069');
+
 class _InventoryItemThumb extends StatelessWidget {
-  final String url;
-  const _InventoryItemThumb({required this.url});
+  final List<String> urls;
+  const _InventoryItemThumb({required this.urls});
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(fullscreenDialog: true, builder: (_) => FullScreenPhotoViewer(url: url)),
+        MaterialPageRoute(fullscreenDialog: true, builder: (_) => urls.length == 1 ? FullScreenPhotoViewer(url: urls.first) : _PhotoGallery(urls: urls)),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          width: 64,
-          height: 64,
-          color: AppColors.border,
-          child: Image.network(
-            url,
-            width: 64,
-            height: 64,
-            fit: BoxFit.cover,
-            errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined, color: AppColors.textMuted),
+      child: Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              width: 64,
+              height: 64,
+              color: AppColors.border,
+              child: Image.network(
+                urls.first,
+                width: 64,
+                height: 64,
+                cacheWidth: 192,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined, color: AppColors.textMuted),
+              ),
+            ),
+          ),
+          if (urls.length > 1)
+            PositionedDirectional(
+              bottom: 3,
+              end: 3,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
+                child: Text(ArabicFormat.number(urls.length), style: const TextStyle(color: Colors.white, fontSize: 11)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// كل صور الصنف بالسحب يمين ويسار.
+class _PhotoGallery extends StatefulWidget {
+  final List<String> urls;
+  const _PhotoGallery({required this.urls});
+
+  @override
+  State<_PhotoGallery> createState() => _PhotoGalleryState();
+}
+
+class _PhotoGalleryState extends State<_PhotoGallery> {
+  final _pages = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _go(int i) => _pages.animateToPage(i, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+
+  @override
+  Widget build(BuildContext context) {
+    final last = widget.urls.length - 1;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        iconTheme: const IconThemeData(color: Colors.white),
+        title: Text('${ArabicFormat.number(_index + 1)} من ${ArabicFormat.number(last + 1)}', style: const TextStyle(color: Colors.white, fontSize: 15)),
+        actions: [
+          IconButton(tooltip: 'السابقة', icon: const Icon(Icons.navigate_before), onPressed: _index == 0 ? null : () => _go(_index - 1)),
+          IconButton(tooltip: 'التالية', icon: const Icon(Icons.navigate_next), onPressed: _index == last ? null : () => _go(_index + 1)),
+        ],
+      ),
+      body: PageView.builder(
+        controller: _pages,
+        itemCount: widget.urls.length,
+        onPageChanged: (i) => setState(() => _index = i),
+        itemBuilder: (_, i) => InteractiveViewer(
+          maxScale: 4,
+          child: Center(
+            child: Image.network(widget.urls[i], fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Text('تعذّر تحميل الصورة', style: TextStyle(color: Colors.white70))),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ExtraPhoto extends StatelessWidget {
+  final Widget image;
+  final VoidCallback onRemove;
+  const _ExtraPhoto({required this.image, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8),
+      child: Stack(
+        children: [
+          ClipRRect(borderRadius: BorderRadius.circular(10), child: Container(width: 72, height: 72, color: AppColors.surface, child: image)),
+          PositionedDirectional(
+            top: 2,
+            end: 2,
+            child: InkWell(
+              onTap: onRemove,
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: const BoxDecoration(color: Colors.black54, shape: BoxShape.circle),
+                child: const Icon(Icons.close, size: 16, color: Colors.white, semanticLabel: 'حذف الصورة'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// بطاقة مجموعة أقسام (كهرباء، نيوماتيك…) أو قائمة المكائن.
+class _PlaceBox extends StatelessWidget {
+  final String? title;
+  final int count;
+  final List<Widget> children;
+  const _PlaceBox({this.title, this.count = 0, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.border)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null)
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+              color: AppColors.inventory.withOpacity(0.07),
+              child: Row(
+                children: [
+                  Expanded(child: Text(title!, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold, color: AppColors.inventory))),
+                  Text('${ArabicFormat.number(count)} صنف', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                ],
+              ),
+            ),
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.divider),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PlaceRow extends StatelessWidget {
+  final String name;
+  final int count;
+  final IconData? icon;
+  final Color color;
+  final bool boxed;
+  final VoidCallback onTap;
+  const _PlaceRow({required this.name, required this.count, this.icon, this.color = AppColors.inventory, this.boxed = false, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final row = InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
+        child: Row(
+          children: [
+            if (icon != null) ...[Icon(icon, size: 19, color: color), const SizedBox(width: 10)],
+            Expanded(child: Text(name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
+            Text(ArabicFormat.number(count), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: count == 0 ? AppColors.textMuted : color)),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
+          ],
+        ),
+      ),
+    );
+    if (!boxed) return row;
+    return Material(
+      color: AppColors.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: color.withOpacity(0.35))),
+      child: row,
+    );
+  }
+}
+
+/// حقل اختيار النوع أو المكينة في نموذج الصنف.
+class _PlaceField extends StatelessWidget {
+  final String label;
+  final String emptyLabel;
+  final bool isMachine;
+  final String? value;
+
+  /// نص الفئة القديم لصنف لم يُربط بقسم بعد — للعرض فقط.
+  final String? fallback;
+  final ValueChanged<String?> onChanged;
+  const _PlaceField({required this.label, required this.emptyLabel, required this.isMachine, required this.value, this.fallback, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final places = context.watch<AppState>().inventoryPlaces;
+    final byId = {for (final p in places) p.id: p};
+    final current = byId[value];
+    final parent = byId[current?.parentId]?.name;
+    final text = current == null ? (value == null ? (fallback ?? emptyLabel) : (fallback ?? '…')) : (parent == null ? current.name : '$parent · ${current.name}');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        InkWell(
+          borderRadius: BorderRadius.circular(13),
+          onTap: places.isEmpty
+              ? null
+              : () async {
+                  final pick = await pickInventoryPlace(context, machines: isMachine, emptyLabel: emptyLabel, currentId: value);
+                  if (pick != null) onChanged(pick.place?.id);
+                },
+          child: InputDecorator(
+            decoration: _fieldDecoration(),
+            child: Row(
+              children: [
+                Expanded(child: Text(text, style: TextStyle(color: current == null ? AppColors.textMuted : null))),
+                const Icon(Icons.expand_more, size: 20, color: AppColors.textMuted),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
