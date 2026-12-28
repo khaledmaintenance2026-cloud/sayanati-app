@@ -23,6 +23,7 @@ import 'maintenance_report_print_screen.dart';
 import 'maintenance_reports_screen.dart';
 import 'maintenance_task_close_screen.dart';
 import 'maintenance_work_order_screen.dart';
+import 'pm_companies_screen.dart';
 import 'work_order_notes_sheet.dart';
 
 /// تبويبا لوحة الصيانة — "المخزون والقطع" كان تبويبًا ثالثًا هنا لفترة، ثم
@@ -390,6 +391,24 @@ class _MaintenanceDashboardScreenState extends State<MaintenanceDashboardScreen>
                           ],
                         ),
                       ),
+                      if (tab == _DashTab.preventive) ...[
+                        const SizedBox(height: 10),
+                        // الشركات الخارجية وأنواعها ومواعيد زياراتها (طلب خالد 2026-12-28).
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.maintenance,
+                            backgroundColor: AppColors.surface,
+                            side: const BorderSide(color: AppColors.border),
+                            padding: const EdgeInsets.symmetric(vertical: 13),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(builder: (_) => const PmCompaniesScreen()),
+                          ),
+                          icon: const Icon(Icons.business_outlined, size: 19),
+                          label: const Text('شركات الصيانة ومواعيدها'),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       Expanded(
                         child: feedItems.isEmpty
