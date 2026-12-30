@@ -43,9 +43,9 @@ enum _Browse { types, machines, all }
 enum _Quick { review, low, unsorted }
 
 class InventorySection extends StatefulWidget {
-  /// ودجت اختياري أعلى القسم (حركة سريعة) — يختفي وقت البحث.
-  final Widget? header;
-  const InventorySection({super.key, this.header});
+  /// يفتح «حركة مخزون سريعة»، ويظهر كاختصار أعلى التصفح.
+  final VoidCallback? onQuickMovement;
+  const InventorySection({super.key, this.onQuickMovement});
 
   @override
   State<InventorySection> createState() => _InventorySectionState();
@@ -145,7 +145,7 @@ class _InventorySectionState extends State<InventorySection> {
                     children: [
                       Expanded(child: _InnerSegment(label: 'الأصناف', selected: _tab == _InvTab.items, onTap: () => setState(() => _tab = _InvTab.items))),
                       Expanded(
-                        child: _InnerSegment(label: 'طلبات القطع', badge: openRequests, selected: _tab == _InvTab.requests, onTap: () => setState(() => _tab = _InvTab.requests)),
+                        child: _InnerSegment(label: 'الطلبات', badge: openRequests, selected: _tab == _InvTab.requests, onTap: () => setState(() => _tab = _InvTab.requests)),
                       ),
                       Expanded(child: _InnerSegment(label: 'العهدة', selected: _tab == _InvTab.custody, onTap: () => setState(() => _tab = _InvTab.custody))),
                     ],
@@ -349,19 +349,6 @@ class _InventorySectionState extends State<InventorySection> {
 
     final top = <Widget>[
       if (state.inventoryItemsError != null) InfoNote(text: state.inventoryItemsError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
-      if (widget.header != null) widget.header!,
-      Row(
-        children: [
-          KpiCard(value: ArabicFormat.number(items.length), label: 'أصناف', valueColor: AppColors.inventory),
-          const SizedBox(width: 10),
-          KpiCard(value: ArabicFormat.number(consumed), label: 'قطع صرفتها الصيانة', valueColor: AppColors.inventory),
-          const SizedBox(width: 10),
-          KpiCard(value: ArabicFormat.number(custodyOpen), label: 'عهدة مع الفنيين', valueColor: AppColors.inventory),
-        ],
-      ),
-      if (canManage && review > 0)
-        _PlaceRow(name: 'تحتاج مراجعة', count: review, icon: Icons.rate_review_outlined, color: AppColors.warningText, boxed: true, onTap: () => open(quick: _Quick.review)),
-      if (low > 0) _PlaceRow(name: 'كمية منخفضة', count: low, icon: Icons.trending_down, color: const Color(0xFFB3261E), boxed: true, onTap: () => open(quick: _Quick.low)),
       Row(
         children: [
           Expanded(
@@ -370,7 +357,7 @@ class _InventorySectionState extends State<InventorySection> {
               children: [
                 for (final b in _Browse.values)
                   ChoiceChip(
-                    label: Text(switch (b) { _Browse.types => 'حسب النوع', _Browse.machines => 'حسب المكينة', _Browse.all => 'الكل' }, style: const TextStyle(fontSize: 12.5)),
+                    label: Text(switch (b) { _Browse.types => 'الأنواع', _Browse.machines => 'المكائن', _Browse.all => 'الكل' }, style: const TextStyle(fontSize: 12.5)),
                     selected: _browse == b,
                     showCheckmark: false,
                     selectedColor: AppColors.inventory.withOpacity(0.16),
@@ -388,7 +375,30 @@ class _InventorySectionState extends State<InventorySection> {
             ),
         ],
       ),
+      // اختصارات صغيرة في سطر، حتى تبدأ القطع من أعلى الشاشة (طلب المالك 2026-12-30).
+      if (widget.onQuickMovement != null || (canManage && review > 0) || low > 0)
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            spacing: 8,
+            children: [
+              if (widget.onQuickMovement != null) _ShortcutChip(icon: Icons.bolt_outlined, label: 'حركة سريعة', onTap: widget.onQuickMovement!),
+              if (canManage && review > 0)
+                _ShortcutChip(icon: Icons.rate_review_outlined, label: 'للمراجعة ${ArabicFormat.number(review)}', color: AppColors.warningText, onTap: () => open(quick: _Quick.review)),
+              if (low > 0) _ShortcutChip(icon: Icons.trending_down, label: 'منخفضة ${ArabicFormat.number(low)}', color: const Color(0xFFB3261E), onTap: () => open(quick: _Quick.low)),
+            ],
+          ),
+        ),
     ];
+    final totals = Row(
+      children: [
+        KpiCard(value: ArabicFormat.number(items.length), label: 'أصناف', valueColor: AppColors.inventory),
+        const SizedBox(width: 10),
+        KpiCard(value: ArabicFormat.number(consumed), label: 'قطع صرفتها الصيانة', valueColor: AppColors.inventory),
+        const SizedBox(width: 10),
+        KpiCard(value: ArabicFormat.number(custodyOpen), label: 'عهدة مع الفنيين', valueColor: AppColors.inventory),
+      ],
+    );
 
     if (_browse == _Browse.all) return _list(top, items, card);
 
@@ -419,6 +429,7 @@ class _InventorySectionState extends State<InventorySection> {
       }
       if (unsorted > 0) rows.add(_PlaceRow(name: 'غير مصنّف', count: unsorted, icon: Icons.help_outline, boxed: true, onTap: () => open(quick: _Quick.unsorted)));
     }
+    rows.add(totals);
     return _list(top, rows, (w) => w);
   }
 
@@ -2176,10 +2187,9 @@ class _PlaceRow extends StatelessWidget {
   final String name;
   final int count;
   final IconData? icon;
-  final Color color;
   final bool boxed;
   final VoidCallback onTap;
-  const _PlaceRow({required this.name, required this.count, this.icon, this.color = AppColors.inventory, this.boxed = false, required this.onTap});
+  const _PlaceRow({required this.name, required this.count, this.icon, this.boxed = false, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -2189,9 +2199,9 @@ class _PlaceRow extends StatelessWidget {
         padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
         child: Row(
           children: [
-            if (icon != null) ...[Icon(icon, size: 19, color: color), const SizedBox(width: 10)],
+            if (icon != null) ...[Icon(icon, size: 19, color: AppColors.inventory), const SizedBox(width: 10)],
             Expanded(child: Text(name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
-            Text(ArabicFormat.number(count), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: count == 0 ? AppColors.textMuted : color)),
+            Text(ArabicFormat.number(count), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: count == 0 ? AppColors.textMuted : AppColors.inventory)),
             const SizedBox(width: 4),
             const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
           ],
@@ -2202,8 +2212,28 @@ class _PlaceRow extends StatelessWidget {
     return Material(
       color: AppColors.surface,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: color.withOpacity(0.35))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: AppColors.inventory.withOpacity(0.35))),
       child: row,
+    );
+  }
+}
+
+/// اختصار صغير أعلى تصفح المخزون (حركة سريعة، تحتاج مراجعة، منخفضة).
+class _ShortcutChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  const _ShortcutChip({required this.icon, required this.label, this.color = AppColors.inventory, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return ActionChip(
+      avatar: Icon(icon, size: 17, color: color),
+      label: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: color)),
+      side: BorderSide(color: color.withOpacity(0.35)),
+      backgroundColor: AppColors.surface,
+      onPressed: onTap,
     );
   }
 }
