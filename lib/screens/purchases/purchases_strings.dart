@@ -88,7 +88,12 @@ const Map<String, List<String>> _t = {
   'none': ['بدون', 'None'],
   // المكلّف بالشراء (طلب خالد 2026-12-24): مهند أو أحمد السراجي، اختياري.
   'assignee': ['المكلّف بالشراء', 'Assigned to'],
-  'assignee_none_hint': ['بدون مكلّف: يصل الطلب للاثنين', 'Unassigned: both buyers are notified'],
+  'assignee_none_hint': ['بدون مكلّف: لا يصل الطلب لمهند حتى تكلّفه به', 'Unassigned: Mohanad will not see it until you assign it'],
+  'unassigned': ['بدون مكلّف', 'Unassigned'],
+  'assign': ['تكليف', 'Assign'],
+  'assign_change': ['تغيير المكلّف', 'Change assignee'],
+  'assign_title': ['من يشتري هذا الطلب؟', 'Who will buy this?'],
+  'assign_done': ['تم التكليف', 'Assigned'],
   'ev_assigned': ['كُلّف', 'Assigned'],
   'equipment': ['المعدة', 'Equipment'],
   'item_kind': ['نوع الطلب', 'Request type'],

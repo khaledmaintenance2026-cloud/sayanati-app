@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/app_notification.dart';
 import '../models/batch_edit.dart';
 import '../models/custody.dart';
+import '../models/stock_issue.dart';
 import '../models/injury_report.dart';
 import '../models/inventory.dart';
 import '../models/maintenance_analysis.dart';
@@ -917,6 +918,30 @@ class AppState extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  // سندات الصرف (عدة أصناف دفعة واحدة) — راجع routes/stockIssues.js.
+  Future<List<StockIssue>> fetchStockIssues() async {
+    final data = await _api.get('/stock-issues');
+    return ((data['issues'] as List?) ?? const []).whereType<Map<String, dynamic>>().map(StockIssue.fromApi).toList();
+  }
+
+  Future<StockIssue> createStockIssue(Map<String, dynamic> body) async {
+    final data = await _api.post('/stock-issues', body);
+    _reloadAfterStockIssue();
+    return StockIssue.fromApi(data['issue'] as Map<String, dynamic>);
+  }
+
+  Future<StockIssue> returnStockIssueLine(String issueId, String lineId, {int? quantity}) async {
+    final data = await _api.post('/stock-issues/$issueId/lines/$lineId/return', {if (quantity != null) 'quantity': quantity});
+    _reloadAfterStockIssue();
+    return StockIssue.fromApi(data['issue'] as Map<String, dynamic>);
+  }
+
+  void _reloadAfterStockIssue() {
+    reloadInventoryItems();
+    reloadPartRequests();
+    reloadCustodyItems();
   }
 
   /// القطعة صُرفت لكن لم تُستخدم فعليًا — تعيد العدد لرصيد المخزون.

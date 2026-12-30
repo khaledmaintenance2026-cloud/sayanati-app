@@ -18,6 +18,7 @@ import '../reference/reference_service.dart' show normalize, searchWords;
 import 'inventory_places_screen.dart';
 import 'inventory_quick_movement_sheet.dart';
 import 'part_request_form_screen.dart';
+import 'stock_issue_form_screen.dart';
 
 /// قسم "المخزون والقطع" — تبويب مستقل بالتنقل السفلي (فُصل عن لوحة الصيانة
 /// لاحقًا، راجع inventory_dashboard_screen.dart وmain.dart)، وليس تبويبًا
@@ -171,6 +172,16 @@ class _InventorySectionState extends State<InventorySection> {
                             Padding(
                               padding: const EdgeInsets.only(bottom: 10),
                               child: InfoNote(text: state.custodyItemsError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
+                            ),
+                          if (_tab == _InvTab.requests && canManage && state.partRequests.where((p) => p.status == PartRequestStatus.pendingIssue).length > 1)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(foregroundColor: AppColors.inventory, minimumSize: const Size.fromHeight(46)),
+                                onPressed: () => openStockIssueForm(context),
+                                icon: const Icon(Icons.outbox_outlined, size: 18),
+                                label: const Text('صرف عدة طلبات في سند واحد'),
+                              ),
                             ),
                           Expanded(
                             child: _tab == _InvTab.requests
@@ -382,6 +393,7 @@ class _InventorySectionState extends State<InventorySection> {
           child: Row(
             spacing: 8,
             children: [
+              if (canManage) _ShortcutChip(icon: Icons.outbox_outlined, label: 'سند صرف', onTap: () => openStockIssueForm(context)),
               if (widget.onQuickMovement != null) _ShortcutChip(icon: Icons.bolt_outlined, label: 'حركة سريعة', onTap: widget.onQuickMovement!),
               if (canManage && review > 0)
                 _ShortcutChip(icon: Icons.rate_review_outlined, label: 'للمراجعة ${ArabicFormat.number(review)}', color: AppColors.warningText, onTap: () => open(quick: _Quick.review)),
@@ -441,8 +453,24 @@ class _InventorySectionState extends State<InventorySection> {
         children: [
           IconButton(tooltip: 'إلغاء التحديد', icon: const Icon(Icons.close), onPressed: () => setState(_selected.clear)),
           Expanded(child: Text('محدد: ${ArabicFormat.number(_selected.length)}', style: const TextStyle(fontWeight: FontWeight.bold))),
-          TextButton(onPressed: () => _moveSelected(context, toMachine: false), child: const Text('نقل لنوع')),
-          TextButton(onPressed: () => _moveSelected(context, toMachine: true), child: const Text('ربط بمكينة')),
+          PopupMenuButton<bool>(
+            tooltip: 'نقل',
+            onSelected: (toMachine) => _moveSelected(context, toMachine: toMachine),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: false, child: Text('نقل لنوع')),
+              PopupMenuItem(value: true, child: Text('ربط بمكينة')),
+            ],
+            child: const Padding(padding: EdgeInsets.all(12), child: Text('نقل', style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.inventory))),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.inventory),
+            onPressed: () async {
+              await openStockIssueForm(context, items: _selected);
+              if (mounted) setState(_selected.clear);
+            },
+            icon: const Icon(Icons.outbox_outlined, size: 18),
+            label: const Text('صرف'),
+          ),
         ],
       ),
     );
@@ -546,7 +574,7 @@ class _InventorySectionState extends State<InventorySection> {
                 itemBuilder: (_) => [
                   PopupMenuItem(value: () => _openItemForm(context, existing: item), child: const Text('تعديل')),
                   PopupMenuItem(value: () => openQuickMovementSheet(context, preselected: item), child: const Text('توريد أو صرف أو جرد')),
-                  PopupMenuItem(value: toggle, child: const Text('تحديد للنقل')),
+                  PopupMenuItem(value: toggle, child: const Text('تحديد للصرف أو النقل')),
                   PopupMenuItem(value: () => _confirmDeleteItem(context, item), child: const Text('حذف', style: TextStyle(color: Color(0xFFB3261E)))),
                 ],
               ),

@@ -242,6 +242,8 @@ class PurchasesMeta {
   final bool canDelete;
   /// اعتماد الطلب قبل طلب القطعة: عبدالإله هائل ومحمد صلاح (إعداد purchase_approver_user_ids).
   final bool canApprove;
+  /// يرى الطلبات المكلّف بها فقط (القيد على السيرفر) — مهند، طلب خالد 2026-12-30.
+  final bool ownOnly;
   final List<PurchaseOption> suppliers;
   final List<PurchaseWorkOrder> workOrders;
   final List<PurchaseOption> inventoryItems;
@@ -258,6 +260,7 @@ class PurchasesMeta {
     required this.canEdit,
     required this.canDelete,
     this.canApprove = false,
+    this.ownOnly = false,
     required this.suppliers,
     required this.workOrders,
     required this.inventoryItems,
@@ -290,6 +293,7 @@ class PurchasesMeta {
       canEdit: (p['canEdit'] ?? p['canManage']) == true,
       canDelete: (p['canDelete'] ?? p['canManage']) == true,
       canApprove: p['canApprove'] == true,
+      ownOnly: p['ownOnly'] == true,
       suppliers: list('suppliers').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
       workOrders: wos,
       inventoryItems: list('inventoryItems').map((s) => PurchaseOption(s['id'].toString(), _s(s['name']) ?? '')).toList(),
@@ -394,8 +398,11 @@ class PurchasesService {
     return PurchaseRequest.fromApi(data['purchase'] as Map<String, dynamic>);
   }
 
-  Future<PurchaseRequest> approve(String id, {String? note}) async {
-    final data = await _api.post('/purchases/$id/approve', {if (note != null && note.trim().isNotEmpty) 'note': note.trim()}) as Map<String, dynamic>;
+  Future<PurchaseRequest> approve(String id, {String? note, String? assignee}) async {
+    final data = await _api.post('/purchases/$id/approve', {
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+      if (assignee != null) 'assigned_to_user': assignee,
+    }) as Map<String, dynamic>;
     return PurchaseRequest.fromApi(data['purchase'] as Map<String, dynamic>);
   }
 

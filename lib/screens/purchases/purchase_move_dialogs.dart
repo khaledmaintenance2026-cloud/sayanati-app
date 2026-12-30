@@ -318,7 +318,43 @@ class _VerifyDialogState extends State<_VerifyDialog> {
 /// اعتماد الطلب أو رفضه (طلب خالد 2026-12-17: عبدالإله هائل أو محمد صلاح، يكفي واحد).
 /// الاعتماد بملاحظة اختيارية، والرفض بسبب إلزامي (يحذف الطلب من اللوحة ويبلغ رافعه).
 /// يرجع true لو تم.
-Future<bool> approveOrRejectPurchase(BuildContext context, PurchaseRequest card, {required bool approve}) async {
+/// اختيار المكلّف بالشراء من ورقة سفلية. يحفظ مباشرة ويرجع true لو تغيّر.
+Future<bool> pickPurchaseAssignee(BuildContext context, PurchaseRequest card, PurchasesMeta meta) async {
+  final id = await showModalBottomSheet<String>(
+    context: context,
+    builder: (ctx) => Directionality(
+      textDirection: PurchasesLang.direction,
+      child: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(title: Text(tr('assign_title'), style: const TextStyle(fontWeight: FontWeight.bold)), subtitle: Text(card.title)),
+            for (final a in meta.assignees)
+              ListTile(
+                leading: const Icon(Icons.person_outline),
+                title: Text(a.label),
+                trailing: card.assignedToUser == a.id ? const Icon(Icons.check, color: AppColors.successText) : null,
+                onTap: () => Navigator.of(ctx).pop(a.id),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (id == null || id == card.assignedToUser || !context.mounted) return false;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await PurchasesService.instance.update(card.id, {'assigned_to_user': id});
+    messenger.showSnackBar(SnackBar(content: Text(tr('assign_done'))));
+    return true;
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(e is ApiException ? e.message : e.toString())));
+    return false;
+  }
+}
+
+Future<bool> approveOrRejectPurchase(BuildContext context, PurchaseRequest card, {required bool approve, List<PurchaseOption> assignees = const []}) async {
+  String? assignee = card.assignedToUser;
   final ctrl = TextEditingController();
   final ok = await showDialog<bool>(
     context: context,
@@ -333,6 +369,18 @@ Future<bool> approveOrRejectPurchase(BuildContext context, PurchaseRequest card,
             children: [
               Text('${card.title} — ${approve ? tr('pr_approve_confirm') : tr('pr_reject_confirm')}', style: const TextStyle(fontSize: 13.5)),
               const SizedBox(height: 12),
+              if (approve && assignees.isNotEmpty) ...[
+                Text('${tr('assignee')} (${tr('optional')})', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final a in assignees)
+                      ChoiceChip(label: Text(a.label), selected: assignee == a.id, onSelected: (_) => setLocal(() => assignee = a.id)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
               TextField(
                 controller: ctrl,
                 autofocus: !approve,
@@ -359,7 +407,7 @@ Future<bool> approveOrRejectPurchase(BuildContext context, PurchaseRequest card,
   if (ok != true || !context.mounted) return false;
   try {
     if (approve) {
-      await PurchasesService.instance.approve(card.id, note: note);
+      await PurchasesService.instance.approve(card.id, note: note, assignee: assignee != card.assignedToUser ? assignee : null);
     } else {
       await PurchasesService.instance.reject(card.id, note);
     }

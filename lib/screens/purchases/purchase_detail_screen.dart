@@ -152,6 +152,19 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                   ],
                   _infoCard(p),
                   const SizedBox(height: 14),
+                  if (meta != null && meta.canEdit && !meta.ownOnly && meta.assignees.isNotEmpty && p.status != 'verified')
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                if (await pickPurchaseAssignee(context, p, meta)) await _load();
+                              },
+                        icon: const Icon(Icons.person_outline, size: 18),
+                        label: Text(p.assignedToUser == null ? tr('assign') : tr('assign_change')),
+                      ),
+                    ),
                   if (meta != null && meta.canApprove && p.awaitingApproval) _approvalActions(p),
                   if (meta != null && meta.canMove && !p.awaitingApproval) _actions(p, meta),
                   if (_canInvoices && p.status != 'requested') ...[
@@ -241,7 +254,7 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
   Widget _approvalActions(PurchaseRequest p) {
     Future<void> decide(bool approve) async {
       setState(() => _busy = true);
-      final done = await approveOrRejectPurchase(context, p, approve: approve);
+      final done = await approveOrRejectPurchase(context, p, approve: approve, assignees: _meta?.assignees ?? const []);
       if (!mounted) return;
       setState(() => _busy = false);
       if (!done) return;

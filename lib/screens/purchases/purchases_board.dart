@@ -109,6 +109,8 @@ class PurchasesBoardState extends State<PurchasesBoard> {
   final _searchCtrl = TextEditingController();
   bool _urgentOnly = false;
   bool _awaitingInvoiceOnly = false;
+  /// تبويب المكلّف: null الكل، '' بدون مكلّف، وغيرها رقم حساب المكلّف.
+  String? _assignee;
   /// حالة فاتورة كل كرت (missing | review | approved) من /purchase-invoices/board-status.
   Map<String, String> _invoiceStatus = const {};
   Timer? _timer;
@@ -249,40 +251,39 @@ class PurchasesBoardState extends State<PurchasesBoard> {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            FilterChip(
-              label: Text(tr('urgent')),
-              selected: _urgentOnly,
-              onSelected: (v) {
-                setState(() => _urgentOnly = v);
-                reload(silent: true);
-              },
-            ),
-            if (_invoiceStatus.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              FilterChip(
-                avatar: const Icon(Icons.receipt_long_outlined, size: 16),
-                label: Text('${tr('invoice_missing')} (${pNum(_invoiceStatus.values.where((v) => v == 'missing').length)})'),
-                selected: _awaitingInvoiceOnly,
-                onSelected: (v) => setState(() => _awaitingInvoiceOnly = v),
-              ),
-            ],
             IconButton(tooltip: tr('refresh'), onPressed: () => reload(), icon: const Icon(Icons.refresh)),
           ],
         ),
         const SizedBox(height: 6),
         Row(
           children: [
-            Icon(meta?.canMove == true ? Icons.pan_tool_alt_outlined : Icons.visibility_outlined, size: 15, color: AppColors.textMuted),
-            const SizedBox(width: 6),
             Expanded(
-              child: Text(
-                meta == null
-                    ? ''
-                    : meta.canMove
-                        ? (kIsWeb ? tr('drag_hint') : tr('drag_hint_touch'))
-                        : tr('read_only'),
-                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  spacing: 6,
+                  children: [
+                    FilterChip(
+                      visualDensity: VisualDensity.compact,
+                      label: Text(tr('urgent')),
+                      selected: _urgentOnly,
+                      onSelected: (v) {
+                        setState(() => _urgentOnly = v);
+                        reload(silent: true);
+                      },
+                    ),
+                    if (_invoiceStatus.isNotEmpty)
+                      FilterChip(
+                        visualDensity: VisualDensity.compact,
+                        label: Text('${tr('invoice_missing')} ${pNum(_invoiceStatus.values.where((v) => v == 'missing').length)}'),
+                        selected: _awaitingInvoiceOnly,
+                        onSelected: (v) => setState(() => _awaitingInvoiceOnly = v),
+                      ),
+                    // تلميح السحب للشاشة العريضة فقط، فالجوال فيه قائمة النقل على الكرت.
+                    if (meta != null && MediaQuery.of(context).size.width >= 700)
+                      Text(meta.canMove ? (kIsWeb ? tr('drag_hint') : tr('drag_hint_touch')) : tr('read_only'), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                  ],
+                ),
               ),
             ),
             if (meta?.canCreate == true)
@@ -297,8 +298,55 @@ class PurchasesBoardState extends State<PurchasesBoard> {
           ],
         ),
         const SizedBox(height: 6),
+        if (meta != null && !meta.ownOnly && meta.assignees.isNotEmpty) ...[_assigneeTabs(meta), const SizedBox(height: 8)],
         Expanded(child: _body()),
       ],
+    );
+  }
+
+  bool _inTab(PurchaseRequest c, String? tab) => tab == null || (c.assignedToUser ?? '') == tab;
+
+  /// تبويبات: الكل، ثم كل مكلّف، ثم بدون مكلّف، مع العدد (طلب خالد 2026-12-30).
+  Widget _assigneeTabs(PurchasesMeta meta) {
+    final all = _columns.values.expand((c) => c).toList();
+    final tabs = <(String?, String)>[(null, tr('all')), for (final a in meta.assignees) (a.id, a.label), ('', tr('unassigned'))];
+    // الاسم الأول والأخير يكفيان، وتبقى التبويبات الأربعة ظاهرة كلها على الجوال.
+    String short(String name) {
+      final w = name.trim().split(RegExp(r'\s+'));
+      return w.length > 2 ? '${w.first} ${w.last}' : name;
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: AppColors.divider, borderRadius: BorderRadius.circular(12)),
+      child: Row(
+        children: [
+          for (final (id, label) in tabs)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: _assignee == id,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: () => setState(() => _assignee = id),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                    decoration: BoxDecoration(color: _assignee == id ? AppColors.surface : Colors.transparent, borderRadius: BorderRadius.circular(9)),
+                    child: Column(
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(id == null || id.isEmpty ? label : short(label), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: _assignee == id ? kPurchasesColor : AppColors.textSecondary)),
+                        ),
+                        Text(pNum(all.where((c) => _inTab(c, id)).length), style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: _assignee == id ? kPurchasesColor : AppColors.textMuted)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -343,7 +391,7 @@ class PurchasesBoardState extends State<PurchasesBoard> {
   }
 
   Widget _column(String status) {
-    var cards = _columns[status] ?? const <PurchaseRequest>[];
+    var cards = (_columns[status] ?? const <PurchaseRequest>[]).where((c) => _inTab(c, _assignee)).toList();
     if (_awaitingInvoiceOnly) cards = cards.where((c) => _invoiceStatus[c.id] == 'missing').toList();
     final canMove = _meta?.canMove == true;
     return DragTarget<PurchaseRequest>(
@@ -405,10 +453,12 @@ class PurchasesBoardState extends State<PurchasesBoard> {
     final canApprove = _meta?.canApprove == true && card.awaitingApproval && !_busy.contains(card.id);
     Future<void> decide(bool approve) async {
       setState(() => _busy.add(card.id));
-      final done = await approveOrRejectPurchase(context, card, approve: approve);
+      final done = await approveOrRejectPurchase(context, card, approve: approve, assignees: _meta?.assignees ?? const []);
       if (mounted) setState(() => _busy.remove(card.id));
       if (done) reload(silent: true);
     }
+    final meta = _meta;
+    final canAssign = meta != null && meta.canEdit && !meta.ownOnly && meta.assignees.isNotEmpty && card.assignedToUser == null && !card.awaitingApproval && card.status != 'verified';
     final face = PurchaseCard(
       card: card,
       busy: _busy.contains(card.id),
@@ -417,6 +467,11 @@ class PurchasesBoardState extends State<PurchasesBoard> {
       onMoveMenu: canMove ? () => _showMoveMenu(card) : null,
       onApprove: canApprove ? () => decide(true) : null,
       onReject: canApprove ? () => decide(false) : null,
+      onAssign: canAssign
+          ? () async {
+              if (await pickPurchaseAssignee(context, card, meta)) reload(silent: true);
+            }
+          : null,
     );
     if (!canMove) return face;
     final feedback = Material(
@@ -493,8 +548,10 @@ class PurchaseCard extends StatelessWidget {
   /// زرّا الاعتماد والرفض على الكرت (للمعتمدين فقط، والطلب بانتظار الاعتماد).
   final VoidCallback? onApprove;
   final VoidCallback? onReject;
+  /// تكليف مهند أو أحمد من الكرت مباشرة، لو الطلب بلا مكلّف.
+  final VoidCallback? onAssign;
 
-  const PurchaseCard({super.key, required this.card, this.busy = false, this.elevated = false, this.onTap, this.onMoveMenu, this.invoiceStatus, this.onApprove, this.onReject});
+  const PurchaseCard({super.key, required this.card, this.busy = false, this.elevated = false, this.onTap, this.onMoveMenu, this.invoiceStatus, this.onApprove, this.onReject, this.onAssign});
 
   @override
   Widget build(BuildContext context) {
@@ -592,6 +649,16 @@ class PurchaseCard extends StatelessWidget {
                   ],
                 ],
               ),
+              if (onAssign != null)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: onAssign,
+                    style: TextButton.styleFrom(foregroundColor: dark ? Colors.white : kPurchasesColor, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                    icon: const Icon(Icons.person_add_alt, size: 16),
+                    label: Text(tr('assign')),
+                  ),
+                ),
               if (onApprove != null || onReject != null) ...[
                 const SizedBox(height: 8),
                 Row(

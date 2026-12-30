@@ -9,6 +9,7 @@ import 'inventory_places_screen.dart';
 import 'inventory_screen.dart';
 import 'inventory_suppliers_screen.dart';
 import 'inventory_work_sites_screen.dart';
+import 'stock_issues_screen.dart';
 
 /// الحاوية المستقلة لقسم "المخزون والقطع" — تبويب قائم بذاته بالتنقل السفلي
 /// (راجع main.dart وhome_screen.dart)، منفصل تمامًا عن لوحة الصيانة
@@ -65,6 +66,7 @@ class InventoryDashboardScreen extends StatelessWidget {
             icon: const Icon(Icons.more_vert),
             onSelected: (screen) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen)),
             itemBuilder: (context) => const [
+              PopupMenuItem(value: StockIssuesScreen(), child: Text('سندات الصرف')),
               PopupMenuItem(value: InventoryPlacesScreen(), child: Text('أقسام المخزون والمكائن')),
               PopupMenuItem(value: InventoryMovementsScreen(), child: Text('سجل حركة المخزون')),
               PopupMenuItem(value: InventorySuppliersScreen(), child: Text('الموردون')),

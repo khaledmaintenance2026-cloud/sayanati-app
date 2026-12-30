@@ -193,7 +193,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       'priority': _priority,
       'work_order_id': _workOrderId,
       'inventory_item_id': _inventoryItemId,
-      if (_meta?.assignees.isNotEmpty ?? false) 'assigned_to_user': _assignee,
+      if ((_meta?.assignees.isNotEmpty ?? false) && !_meta!.ownOnly) 'assigned_to_user': _assignee,
       'equipment_name': _equipment.text.trim(),
       'item_kind': _kind,
       if (_kind == 'machine_part') 'equipment_id': _machineId,
@@ -305,7 +305,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                   _supplierFields(meta),
                 ],
                 const SizedBox(height: 16),
-                if (meta.assignees.isNotEmpty) ...[
+                if (meta.assignees.isNotEmpty && !meta.ownOnly) ...[
                   _assigneeField(meta),
                   const SizedBox(height: 16),
                 ],
