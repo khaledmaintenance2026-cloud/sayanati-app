@@ -69,11 +69,16 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
     if (p == null || meta == null) return;
     final body = await collectMoveDetails(context, card: p, to: to, meta: meta);
     if (body == null) return;
+    final invoice = takeMoveInvoice(body);
     body['status'] = to;
     body['from_status'] = p.status;
     setState(() => _busy = true);
     try {
       await _service.move(p.id, body);
+      if (invoice != null) {
+        final msg = await uploadMoveInvoice(p.id, invoice);
+        if (mounted) _say(msg);
+      }
       await _load();
     } on ApiException catch (e) {
       _say(e.statusCode == 409 ? tr('conflict') : e.message);

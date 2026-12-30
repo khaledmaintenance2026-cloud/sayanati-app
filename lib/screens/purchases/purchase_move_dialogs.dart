@@ -1,14 +1,19 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';
 import '../../theme/app_theme.dart';
+import 'purchase_invoice_screen.dart';
+import 'purchase_invoices_service.dart';
 import 'purchases_service.dart';
 import 'purchases_strings.dart';
 
 /// يجمع ما يحتاجه السيرفر قبل نقل الكرت إلى [to] (راجع PATCH /api/purchases/:id/move):
 ///  - الرجوع لعمود سابق: سبب إلزامي.
-///  - «تم طلب القطعة في ورشة التصنيع» (أو بعده بلا مورّد): المورّد، ورقم أمر الشراء،
-///    وتاريخ الوصول المتوقع، والتكلفة.
+///  - «تم طلب القطعة في ورشة التصنيع» (أو بعده بلا مورّد): المورّد، والفاتورة (صورة أو
+///    PDF)، والتكلفة، وتاريخ الوصول المتوقع. الفاتورة لا تُرسل مع النقل: يأخذها
+///    [takeMoveInvoice] ويرفعها [uploadMoveInvoice] بعد نجاحه.
 ///  - «تم التحقق»: نجحت / مرفوضة + ملاحظة، وخيار إضافة الكمية للمخزون.
 /// يرجع null لو ألغى المستخدم، وإلا جسم الطلب (بدون status).
 Future<Map<String, dynamic>?> collectMoveDetails(
@@ -48,6 +53,22 @@ Future<Map<String, dynamic>?> collectMoveDetails(
     body.addAll(verify);
   }
   return body;
+}
+
+const _kInvoiceKey = '_invoice_file';
+
+/// يخرج ملف الفاتورة من جسم النقل قبل إرساله للسيرفر.
+String? takeMoveInvoice(Map<String, dynamic> body) => body.remove(_kInvoiceKey) as String?;
+
+/// يرفع الفاتورة المرفقة في نافذة الطلب بعد انتقال الكرت (السيرفر لا يقبلها قبله).
+/// يرجع نص الرسالة للمستخدم؛ فشل الرفع لا يلغي النقل.
+Future<String> uploadMoveInvoice(String requestId, String file) async {
+  try {
+    await PurchaseInvoicesService.instance.upload(fileDataUrl: file, requestIds: [requestId]);
+    return tr('invoice_uploaded_ok');
+  } catch (e) {
+    return '${tr('invoice_upload_failed')}${e is ApiException ? ' (${e.message})' : ''}';
+  }
 }
 
 Future<String?> _askText(BuildContext context, {required String title, required String label}) {
@@ -95,26 +116,61 @@ class _OrderDialogState extends State<_OrderDialog> {
   String? _supplierId;
   bool _newSupplier = false;
   final _supplierName = TextEditingController();
-  late final TextEditingController _po;
   late final TextEditingController _cost;
   DateTime? _expected;
+  String? _invoice;
+  bool _canInvoice = false;
 
   @override
   void initState() {
     super.initState();
     _supplierId = widget.card.supplierId;
     _newSupplier = widget.meta.suppliers.isEmpty;
-    _po = TextEditingController(text: widget.card.poNumber ?? '');
     _cost = TextEditingController(text: widget.card.cost?.toString() ?? '');
     _expected = widget.card.expectedArrival;
+    PurchaseInvoicesService.instance.fetchMeta().then((m) {
+      if (mounted) setState(() => _canInvoice = m.$1);
+    });
   }
 
   @override
   void dispose() {
     _supplierName.dispose();
-    _po.dispose();
     _cost.dispose();
     super.dispose();
+  }
+
+  Widget _invoiceField() {
+    final file = _invoice;
+    if (file == null) {
+      return OutlinedButton.icon(
+        icon: const Icon(Icons.receipt_long_outlined, size: 18),
+        label: Text(tr('invoice_attach_here'), textAlign: TextAlign.center),
+        onPressed: () async {
+          final f = await pickInvoiceFile(context);
+          if (f != null && mounted) setState(() => _invoice = f);
+        },
+      );
+    }
+    final isPdf = file.startsWith('data:application/pdf');
+    return Container(
+      padding: const EdgeInsetsDirectional.only(start: 10),
+      decoration: BoxDecoration(border: Border.all(color: AppColors.successText), borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        children: [
+          if (isPdf)
+            const Icon(Icons.picture_as_pdf_outlined, color: AppColors.successText)
+          else
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: Image.memory(base64Decode(file.substring(file.indexOf(',') + 1)), width: 36, height: 36, fit: BoxFit.cover, gaplessPlayback: true),
+            ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(tr(isPdf ? 'invoice_attached_pdf' : 'invoice_attached_image'), style: const TextStyle(fontWeight: FontWeight.w600))),
+          IconButton(tooltip: tr('invoice_remove'), icon: const Icon(Icons.close, size: 20), onPressed: () => setState(() => _invoice = null)),
+        ],
+      ),
+    );
   }
 
   bool get _valid => _newSupplier ? _supplierName.text.trim().isNotEmpty : _supplierId != null;
@@ -158,11 +214,7 @@ class _OrderDialogState extends State<_OrderDialog> {
                   ),
                 ),
               const SizedBox(height: 8),
-              TextField(
-                controller: _po,
-                decoration: InputDecoration(labelText: '${tr('po_number')} (${tr('optional')})', border: const OutlineInputBorder()),
-              ),
-              const SizedBox(height: 12),
+              if (_canInvoice) ...[_invoiceField(), const SizedBox(height: 12)],
               TextField(
                 controller: _cost,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -198,7 +250,7 @@ class _OrderDialogState extends State<_OrderDialog> {
                     } else {
                       out['supplier_id'] = _supplierId;
                     }
-                    out['po_number'] = _po.text.trim();
+                    if (_invoice != null) out[_kInvoiceKey] = _invoice;
                     final cost = double.tryParse(_cost.text.trim().replaceAll(',', '.'));
                     if (_cost.text.trim().isNotEmpty && cost != null) out['cost'] = cost;
                     if (_expected != null) out['expected_arrival'] = _isoDay(_expected!);

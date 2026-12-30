@@ -179,6 +179,7 @@ class PurchasesBoardState extends State<PurchasesBoard> {
     }
     final body = await collectMoveDetails(context, card: card, to: to, meta: meta);
     if (body == null) return; // أُلغي
+    final invoice = takeMoveInvoice(body);
     body['status'] = to;
     body['from_status'] = card.status;
     if (beforeId != null && beforeId != card.id) body['before_id'] = beforeId;
@@ -194,6 +195,10 @@ class PurchasesBoardState extends State<PurchasesBoard> {
     });
     try {
       await _service.move(card.id, body);
+      if (invoice != null) {
+        final msg = await uploadMoveInvoice(card.id, invoice);
+        if (mounted) _say(msg);
+      }
       await reload(silent: true);
     } on ApiException catch (e) {
       if (!mounted) return;
