@@ -42,7 +42,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   late final TextEditingController _equipment;
   late final TextEditingController _cost;
   late final TextEditingController _po;
-  final _supplierName = TextEditingController();
+  late final TextEditingController _supplierName;
+  final _supplierFocus = FocusNode();
 
   String _priority = 'normal';
   String _status = 'requested';
@@ -55,8 +56,6 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   String? _inventoryItemId;
   /// المكلّف بالشراء (اختياري).
   String? _assignee;
-  String? _supplierId;
-  bool _newSupplier = false;
   DateTime? _neededBy;
   DateTime? _expected;
 
@@ -77,7 +76,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
         text: e == null ? '1' : (e.quantity == e.quantity.roundToDouble() ? e.quantity.toInt().toString() : e.quantity.toString()));
     _unit = TextEditingController(text: e?.unit ?? tr('unit_default'));
     _equipment = TextEditingController(text: e?.equipmentName ?? '');
-    _cost = TextEditingController(text: e?.cost?.toString() ?? '');
+    final cost = e?.cost;
+    _cost = TextEditingController(text: cost == null ? '' : (cost == cost.roundToDouble() ? cost.toInt().toString() : cost.toString()));
     _po = TextEditingController(text: e?.poNumber ?? '');
     _priority = e?.priority ?? 'normal';
     _status = e?.status ?? 'requested';
@@ -86,7 +86,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     _workOrderId = e?.workOrderId ?? widget.workOrderId;
     _inventoryItemId = e?.inventoryItemId;
     _assignee = e?.assignedToUser;
-    _supplierId = e?.supplierId;
+    _supplierName = TextEditingController(text: e?.supplierName ?? '');
     _neededBy = e?.neededBy;
     _expected = e?.expectedArrival;
     if (e != null) _keptPhotos.addAll(e.photos);
@@ -112,6 +112,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       c.dispose();
     }
     _machineFocus.dispose();
+    _supplierFocus.dispose();
     super.dispose();
   }
 
@@ -169,21 +170,40 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     return double.tryParse(latin);
   }
 
-  bool get _needsSupplier => !_isEdit && _status != 'requested';
+  /// المبلغ: «1,150» و«١٬١٥٠٫٥٠» فواصل آلاف لا كسر عشري. null لو ليس رقمًا.
+  double? _parseMoney(String s) {
+    var t = s.trim().replaceAllMapped(RegExp('[٠-٩]'), (m) => '${m[0]!.codeUnitAt(0) - 0x0660}').replaceAll('٬', ',').replaceAll('٫', '.').replaceAll(' ', '');
+    if (RegExp(r'^\d{1,3}(,\d{3})+(\.\d+)?$').hasMatch(t)) t = t.replaceAll(',', '');
+    final v = double.tryParse(t.replaceAll(',', '.'));
+    return v == null || v < 0 ? null : v;
+  }
 
-  bool get _valid {
-    if (_title.text.trim().isEmpty || _desc.text.trim().isEmpty) return false;
-    if (_photoCount < 1) return false;
+  bool get _ordered => _isEdit && _status != 'requested';
+
+  /// أول ما يمنع الحفظ، يظهر للمستخدم عند الضغط بدل زر معطل بلا سبب. null = جاهز.
+  String? get _missing {
+    if (_photoCount < 1) return tr('photo_required');
+    if (_title.text.trim().isEmpty) return tr('title_required');
+    if (_desc.text.trim().isEmpty) return tr('desc_required');
     final q = _parseNum(_qty.text);
-    if (q == null || q <= 0) return false;
-    if (_needsSupplier && (_newSupplier ? _supplierName.text.trim().isEmpty : _supplierId == null)) return false;
-    if (_kind == null) return false;
-    if (_kind == 'machine_part' && _equipment.text.trim().isEmpty) return false;
-    return true;
+    if (q == null || q <= 0) return tr('qty_invalid');
+    if (_cost.text.trim().isNotEmpty && _parseMoney(_cost.text) == null) return tr('cost_invalid');
+    if (_ordered && _supplierName.text.trim().isEmpty) return tr('supplier_required');
+    // طلب قديم بلا نوع يُحفظ كما هو؛ النوع إلزامي للجديد فقط.
+    if (_kind == null && !(_isEdit && widget.existing!.itemKind == null)) return tr('kind_required');
+    if (_kind == 'machine_part' && _equipment.text.trim().isEmpty) return tr('machine_required');
+    return null;
   }
 
   Future<void> _submit() async {
-    if (!_valid || _saving) return;
+    if (_saving) return;
+    final missing = _missing;
+    if (missing != null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(missing)));
+      return;
+    }
     setState(() => _saving = true);
     final body = <String, dynamic>{
       'title': _title.text.trim(),
@@ -195,17 +215,20 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       'inventory_item_id': _inventoryItemId,
       if ((_meta?.assignees.isNotEmpty ?? false) && !_meta!.ownOnly) 'assigned_to_user': _assignee,
       'equipment_name': _equipment.text.trim(),
-      'item_kind': _kind,
+      if (_kind != null) 'item_kind': _kind,
       if (_kind == 'machine_part') 'equipment_id': _machineId,
       'needed_by': _neededBy == null ? null : _iso(_neededBy!),
-      'cost': _cost.text.trim().isEmpty ? null : _parseNum(_cost.text),
+      'cost': _cost.text.trim().isEmpty ? null : _parseMoney(_cost.text),
     };
     try {
       if (_isEdit) {
-        if (_status != 'requested') {
+        final supplier = _supplierName.text.trim();
+        if (supplier != (widget.existing!.supplierName ?? '')) {
+          supplier.isEmpty ? body['supplier_id'] = null : body['supplier_name'] = supplier;
+        }
+        if (_ordered) {
           body['po_number'] = _po.text.trim();
           body['expected_arrival'] = _expected == null ? null : _iso(_expected!);
-          if (_supplierId != null) body['supplier_id'] = _supplierId;
         }
         if (_newPhotos.isNotEmpty) body['photos_add'] = _newPhotos.map((p) => p.dataUrl).toList();
         if (_removedPhotos.isNotEmpty) body['photos_remove'] = _removedPhotos;
@@ -214,15 +237,6 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
         // الطلب الجديد يبدأ دائمًا في «مشتريات مطلوبة» (طلب خالد 2026-12-16).
         body['status'] = 'requested';
         body['photos'] = _newPhotos.map((p) => p.dataUrl).toList();
-        if (_status != 'requested') {
-          if (_newSupplier) {
-            body['supplier_name'] = _supplierName.text.trim();
-          } else {
-            body['supplier_id'] = _supplierId;
-          }
-          body['po_number'] = _po.text.trim();
-          if (_expected != null) body['expected_arrival'] = _iso(_expected!);
-        }
         await _service.create(body);
       }
       if (!mounted) return;
@@ -300,7 +314,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                   selected: {_priority},
                   onSelectionChanged: (s) => setState(() => _priority = s.first),
                 ),
-                if (_isEdit && _status != 'requested') ...[
+                if (_isEdit) ...[
                   const SizedBox(height: 12),
                   _supplierFields(meta),
                 ],
@@ -346,27 +360,24 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                   onChanged: (v) => setState(() => _inventoryItemId = v),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: _cost,
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: _dec(tr('cost'), optional: true),
-                ),
-                const SizedBox(height: 12),
+                if (!_isEdit) ...[_costField(), const SizedBox(height: 12)],
                 _dateButton(tr('needed_by'), _neededBy, (d) => setState(() => _neededBy = d)),
-                const SizedBox(height: 24),
-                FilledButton(
-                  onPressed: _valid && !_saving ? _submit : null,
-                  style: FilledButton.styleFrom(backgroundColor: _accent, padding: const EdgeInsets.symmetric(vertical: 14)),
+              ],
+            ),
+      // ثابت أسفل الشاشة، حتى لا يُبحث عنه في آخر النموذج الطويل.
+      bottomNavigationBar: meta == null
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(20, 8, 20, 12 + MediaQuery.of(context).viewInsets.bottom),
+                child: FilledButton(
+                  onPressed: _saving ? null : _submit,
+                  style: FilledButton.styleFrom(backgroundColor: _accent, minimumSize: const Size.fromHeight(50)),
                   child: _saving
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                       : Text(_isEdit ? tr('save') : tr('send'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
                 ),
-                if (_photoCount < 1)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(tr('photo_required'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-                  ),
-              ],
+              ),
             ),
     );
   }
@@ -479,57 +490,25 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
             if (_kind == 'machine_part') _matchMachine(meta);
           }),
         ),
-        if (_kind == null)
+        if (_kind == null && !_isEdit)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(tr('kind_required'), style: const TextStyle(fontSize: 12, color: Color(0xFFC62828))),
           ),
         const SizedBox(height: 12),
         if (isPart)
-          RawAutocomplete<PurchaseOption>(
-            textEditingController: _equipment,
-            focusNode: _machineFocus,
-            displayStringForOption: (o) => o.label,
-            optionsBuilder: (v) {
-              final q = v.text.trim().toLowerCase();
-              final all = meta.machines;
-              final hits = q.isEmpty ? all : all.where((m) => m.label.toLowerCase().contains(q));
-              return hits.take(30);
-            },
+          _suggestField(
+            controller: _equipment,
+            focus: _machineFocus,
+            options: meta.machines,
+            icon: Icons.precision_manufacturing_outlined,
+            decoration: _dec(tr('machine')).copyWith(
+              hintText: tr('machine_hint'),
+              helperText: newMachine ? tr('machine_new') : null,
+              suffixIcon: const Icon(Icons.arrow_drop_down),
+            ),
+            onChanged: () => setState(() => _matchMachine(meta)),
             onSelected: (o) => setState(() => _machineId = o.id),
-            fieldViewBuilder: (context, controller, focus, onSubmit) => TextField(
-              controller: controller,
-              focusNode: focus,
-              onChanged: (_) => setState(() => _matchMachine(meta)),
-              decoration: _dec(tr('machine')).copyWith(
-                hintText: tr('machine_hint'),
-                helperText: newMachine ? tr('machine_new') : null,
-                suffixIcon: const Icon(Icons.arrow_drop_down),
-              ),
-            ),
-            optionsViewBuilder: (context, onSelected, options) => Align(
-              alignment: AlignmentDirectional.topStart,
-              child: Material(
-                elevation: 4,
-                borderRadius: BorderRadius.circular(10),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 260, maxWidth: 520),
-                  child: ListView(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    children: [
-                      for (final o in options)
-                        ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.precision_manufacturing_outlined, size: 18),
-                          title: Text(o.label),
-                          onTap: () => onSelected(o),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
           )
         else
           TextField(controller: _equipment, onChanged: (_) => setState(() {}), decoration: _dec(tr('equipment'), optional: true)),
@@ -542,37 +521,81 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
         child: Text(t, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.textSecondary)),
       );
 
-  Widget _supplierFields(PurchasesMeta meta) {
-    final useNew = _newSupplier || meta.suppliers.isEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!useNew)
-          DropdownButtonFormField<String>(
-            value: meta.suppliers.any((s) => s.id == _supplierId) ? _supplierId : null,
-            isExpanded: true,
-            decoration: _dec(tr('supplier')),
-            items: [for (final s in meta.suppliers) DropdownMenuItem(value: s.id, child: Text(s.label, overflow: TextOverflow.ellipsis))],
-            onChanged: (v) => setState(() => _supplierId = v),
-          )
-        else if (!_isEdit)
-          TextField(controller: _supplierName, onChanged: (_) => setState(() {}), decoration: _dec(tr('supplier_name'))),
-        if (!_isEdit && meta.suppliers.isNotEmpty)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: () => setState(() => _newSupplier = !_newSupplier),
-              icon: Icon(_newSupplier ? Icons.list : Icons.add, size: 18),
-              label: Text(_newSupplier ? tr('supplier') : tr('new_supplier')),
+  /// المورّد والمبلغ معًا. اسم المورّد يُكتب مباشرة: الموجود يُستخدم، والجديد يُضاف على السيرفر.
+  Widget _supplierFields(PurchasesMeta meta) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _suggestField(
+            controller: _supplierName,
+            focus: _supplierFocus,
+            options: meta.suppliers,
+            icon: Icons.storefront_outlined,
+            decoration: _dec(tr('supplier'), optional: !_ordered).copyWith(
+              helperText: _isNewSupplier(meta) ? tr('supplier_new') : null,
+              suffixIcon: const Icon(Icons.arrow_drop_down),
+            ),
+            onChanged: () => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          _costField(),
+          if (_ordered) ...[
+            const SizedBox(height: 12),
+            TextField(controller: _po, decoration: _dec(tr('po_number'), optional: true)),
+            const SizedBox(height: 12),
+            _dateButton(tr('expected_arrival'), _expected, (d) => setState(() => _expected = d)),
+          ],
+        ],
+      );
+
+  bool _isNewSupplier(PurchasesMeta meta) {
+    final t = _supplierName.text.trim().toLowerCase();
+    return t.isNotEmpty && !meta.suppliers.any((s) => s.label.trim().toLowerCase() == t);
+  }
+
+  Widget _costField() => TextField(
+        controller: _cost,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: _dec(tr('cost'), optional: true),
+      );
+
+  /// حقل كتابة مع اقتراحات من قائمة، ويقبل اسمًا جديدًا.
+  Widget _suggestField({
+    required TextEditingController controller,
+    required FocusNode focus,
+    required List<PurchaseOption> options,
+    required IconData icon,
+    required InputDecoration decoration,
+    required VoidCallback onChanged,
+    ValueChanged<PurchaseOption>? onSelected,
+  }) =>
+      RawAutocomplete<PurchaseOption>(
+        textEditingController: controller,
+        focusNode: focus,
+        displayStringForOption: (o) => o.label,
+        optionsBuilder: (v) {
+          final q = v.text.trim().toLowerCase();
+          // الاسم المختار أصلًا لا يخفي بقية القائمة.
+          if (q.isEmpty || options.any((o) => o.label.trim().toLowerCase() == q)) return options.take(30);
+          return options.where((o) => o.label.toLowerCase().contains(q)).take(30);
+        },
+        onSelected: onSelected ?? (_) => onChanged(),
+        fieldViewBuilder: (context, c, f, _) => TextField(controller: c, focusNode: f, onChanged: (_) => onChanged(), decoration: decoration),
+        optionsViewBuilder: (context, select, hits) => Align(
+          alignment: AlignmentDirectional.topStart,
+          child: Material(
+            elevation: 4,
+            borderRadius: BorderRadius.circular(10),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260, maxWidth: 520),
+              child: ListView(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                children: [for (final o in hits) ListTile(dense: true, leading: Icon(icon, size: 18), title: Text(o.label), onTap: () => select(o))],
+              ),
             ),
           ),
-        const SizedBox(height: 12),
-        TextField(controller: _po, decoration: _dec(tr('po_number'), optional: true)),
-        const SizedBox(height: 12),
-        _dateButton(tr('expected_arrival'), _expected, (d) => setState(() => _expected = d)),
-      ],
-    );
-  }
+        ),
+      );
 
   Widget _dateButton(String label, DateTime? value, ValueChanged<DateTime?> onPick) {
     return OutlinedButton.icon(

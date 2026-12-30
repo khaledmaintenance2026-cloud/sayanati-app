@@ -398,7 +398,11 @@ class PurchasesService {
   Future<String?> move(String id, Map<String, dynamic> body) async {
     final data = await _api.patch('/purchases/$id/move', body) as Map<String, dynamic>;
     final a = data['added_to_inventory'];
-    return a is Map ? '${tr('stock_added')}: ${a['itemName']} +${a['quantity']}' : null;
+    if (a is! Map) return null;
+    // القفز إلى «تم التحقق» قبل الوصول يوقف الكرت في «وصلت القطعة» (السيرفر يقرر).
+    final p = data['purchase'];
+    final stays = p is Map && p['status'] == 'arrived' && body['status'] != 'arrived';
+    return '${tr('stock_added')}: ${a['itemName']} +${a['quantity']}${stays ? '، ${tr('stays_arrived')}' : ''}';
   }
 
   Future<PurchaseRequest> approve(String id, {String? note, String? assignee}) async {
