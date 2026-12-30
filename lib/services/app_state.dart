@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../models/app_notification.dart';
 import '../models/batch_edit.dart';
 import '../models/custody.dart';
+import '../models/purchase_receipt.dart';
 import '../models/stock_issue.dart';
 import '../models/injury_report.dart';
 import '../models/inventory.dart';
@@ -918,6 +919,25 @@ class AppState extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  // استلام المشتريات في المخزون — راجع routes/purchaseReceipts.js.
+  Future<List<PurchaseReceipt>> fetchPurchaseReceipts() async {
+    final data = await _api.get('/purchase-receipts');
+    return ((data['receipts'] as List?) ?? const []).whereType<Map<String, dynamic>>().map(PurchaseReceipt.fromApi).toList();
+  }
+
+  /// يضيف الكمية للرصيد وينقل كرت المشتريات إلى «وصلت القطعة». يرجع نص التأكيد.
+  Future<String> receivePurchase(String id, {required int quantity, String? itemId, String? newItemName}) async {
+    final data = await _api.post('/purchase-receipts/$id', {
+      'quantity': quantity,
+      if (itemId != null) 'item_id': int.parse(itemId),
+      if (newItemName != null) 'new_item_name': newItemName,
+    });
+    reloadInventoryItems();
+    reloadPartRequests();
+    final r = data['received'] as Map<String, dynamic>;
+    return 'دخلت المخزون: ${r['itemName']}، الرصيد الآن ${r['after']}. وانتقل الكرت إلى «وصلت القطعة»';
   }
 
   // سندات الصرف (عدة أصناف دفعة واحدة) — راجع routes/stockIssues.js.

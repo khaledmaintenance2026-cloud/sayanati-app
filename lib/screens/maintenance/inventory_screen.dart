@@ -14,10 +14,12 @@ import '../../services/auth_service.dart';
 import '../../services/constants.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/part_thumb.dart';
 import '../reference/reference_service.dart' show normalize, searchWords;
 import 'inventory_places_screen.dart';
 import 'inventory_quick_movement_sheet.dart';
 import 'part_request_form_screen.dart';
+import 'purchase_receipts_screen.dart';
 import 'stock_issue_form_screen.dart';
 
 /// قسم "المخزون والقطع" — تبويب مستقل بالتنقل السفلي (فُصل عن لوحة الصيانة
@@ -341,7 +343,13 @@ class _InventorySectionState extends State<InventorySection> {
     final items = state.inventoryItems;
     final typeCount = <String, int>{};
     final machineCount = <String, int>{};
+    final placePhoto = <String, String>{}; // أول صورة قطعة في كل قسم أو مكينة
     for (final i in items) {
+      if (i.allPhotos.isNotEmpty) {
+        for (final id in [i.sectionId, i.machineId]) {
+          if (id != null) placePhoto.putIfAbsent(id, () => i.allPhotos.first);
+        }
+      }
       if (i.sectionId != null) typeCount[i.sectionId!] = (typeCount[i.sectionId!] ?? 0) + 1;
       if (i.machineId != null) machineCount[i.machineId!] = (machineCount[i.machineId!] ?? 0) + 1;
     }
@@ -394,6 +402,7 @@ class _InventorySectionState extends State<InventorySection> {
             spacing: 8,
             children: [
               if (canManage) _ShortcutChip(icon: Icons.outbox_outlined, label: 'سند صرف', onTap: () => openStockIssueForm(context)),
+              if (canManage) const _ReceiptsChip(),
               if (widget.onQuickMovement != null) _ShortcutChip(icon: Icons.bolt_outlined, label: 'حركة سريعة', onTap: widget.onQuickMovement!),
               if (canManage && review > 0)
                 _ShortcutChip(icon: Icons.rate_review_outlined, label: 'للمراجعة ${ArabicFormat.number(review)}', color: AppColors.warningText, onTap: () => open(quick: _Quick.review)),
@@ -421,7 +430,7 @@ class _InventorySectionState extends State<InventorySection> {
       final list = state.inventoryMachines.where((m) => visible(m, machineCount[m.id] ?? 0)).toList();
       if (list.isNotEmpty) {
         rows.add(_PlaceBox(children: [
-          for (final m in list) _PlaceRow(name: m.name, count: machineCount[m.id] ?? 0, icon: Icons.precision_manufacturing_outlined, onTap: () => open(place: m)),
+          for (final m in list) _PlaceRow(name: m.name, count: machineCount[m.id] ?? 0, icon: Icons.precision_manufacturing_outlined, photo: placePhoto[m.id], onTap: () => open(place: m)),
         ]));
       }
     } else {
@@ -434,8 +443,8 @@ class _InventorySectionState extends State<InventorySection> {
           title: g.name,
           count: total,
           children: [
-            if (types.isEmpty) _PlaceRow(name: g.name, count: direct, icon: Icons.category_outlined, onTap: () => open(place: g)),
-            for (final t in types) _PlaceRow(name: t.name, count: typeCount[t.id] ?? 0, onTap: () => open(place: t)),
+            if (types.isEmpty) _PlaceRow(name: g.name, count: direct, icon: Icons.category_outlined, photo: placePhoto[g.id], onTap: () => open(place: g)),
+            for (final t in types) _PlaceRow(name: t.name, count: typeCount[t.id] ?? 0, icon: Icons.category_outlined, photo: placePhoto[t.id], onTap: () => open(place: t)),
           ],
         ));
       }
@@ -516,7 +525,7 @@ class _InventorySectionState extends State<InventorySection> {
         child: Row(
           children: [
             if (photos.isNotEmpty) ...[
-              _InventoryItemThumb(urls: [for (final p in photos) '$kApiOrigin$p']),
+              PartThumb(urls: [for (final p in photos) '$kApiOrigin$p']),
               const SizedBox(width: 12),
             ],
             Expanded(
@@ -2049,101 +2058,6 @@ class _PartRequestCard extends StatelessWidget {
 /// (6004-2Z/C3 كانت تظهر 2Z/C3-6004).
 String _isolateCodes(String s) => s.replaceAllMapped(RegExp(r'[0-9A-Za-z][0-9A-Za-z\-/.,×*+ ]*[0-9A-Za-z]'), (m) => '\u2066${m[0]}\u2069');
 
-class _InventoryItemThumb extends StatelessWidget {
-  final List<String> urls;
-  const _InventoryItemThumb({required this.urls});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(fullscreenDialog: true, builder: (_) => urls.length == 1 ? FullScreenPhotoViewer(url: urls.first) : _PhotoGallery(urls: urls)),
-      ),
-      child: Stack(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              width: 64,
-              height: 64,
-              color: AppColors.border,
-              child: Image.network(
-                urls.first,
-                width: 64,
-                height: 64,
-                cacheWidth: 192,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Icon(Icons.image_not_supported_outlined, color: AppColors.textMuted),
-              ),
-            ),
-          ),
-          if (urls.length > 1)
-            PositionedDirectional(
-              bottom: 3,
-              end: 3,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
-                child: Text(ArabicFormat.number(urls.length), style: const TextStyle(color: Colors.white, fontSize: 11)),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// كل صور الصنف بالسحب يمين ويسار.
-class _PhotoGallery extends StatefulWidget {
-  final List<String> urls;
-  const _PhotoGallery({required this.urls});
-
-  @override
-  State<_PhotoGallery> createState() => _PhotoGalleryState();
-}
-
-class _PhotoGalleryState extends State<_PhotoGallery> {
-  final _pages = PageController();
-  int _index = 0;
-
-  @override
-  void dispose() {
-    _pages.dispose();
-    super.dispose();
-  }
-
-  void _go(int i) => _pages.animateToPage(i, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
-
-  @override
-  Widget build(BuildContext context) {
-    final last = widget.urls.length - 1;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: Text('${ArabicFormat.number(_index + 1)} من ${ArabicFormat.number(last + 1)}', style: const TextStyle(color: Colors.white, fontSize: 15)),
-        actions: [
-          IconButton(tooltip: 'السابقة', icon: const Icon(Icons.navigate_before), onPressed: _index == 0 ? null : () => _go(_index - 1)),
-          IconButton(tooltip: 'التالية', icon: const Icon(Icons.navigate_next), onPressed: _index == last ? null : () => _go(_index + 1)),
-        ],
-      ),
-      body: PageView.builder(
-        controller: _pages,
-        itemCount: widget.urls.length,
-        onPageChanged: (i) => setState(() => _index = i),
-        itemBuilder: (_, i) => InteractiveViewer(
-          maxScale: 4,
-          child: Center(
-            child: Image.network(widget.urls[i], fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Text('تعذّر تحميل الصورة', style: TextStyle(color: Colors.white70))),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ExtraPhoto extends StatelessWidget {
   final Widget image;
   final VoidCallback onRemove;
@@ -2214,20 +2128,22 @@ class _PlaceBox extends StatelessWidget {
 class _PlaceRow extends StatelessWidget {
   final String name;
   final int count;
-  final IconData? icon;
+  final IconData icon;
+  final String? photo;
   final bool boxed;
   final VoidCallback onTap;
-  const _PlaceRow({required this.name, required this.count, this.icon, this.boxed = false, required this.onTap});
+  const _PlaceRow({required this.name, required this.count, required this.icon, this.photo, this.boxed = false, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final row = InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 10, 12),
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 7, 10, 7),
         child: Row(
           children: [
-            if (icon != null) ...[Icon(icon, size: 19, color: AppColors.inventory), const SizedBox(width: 10)],
+            PartThumb(urls: [if (photo != null) photo!], size: 40, icon: icon, tappable: false),
+            const SizedBox(width: 10),
             Expanded(child: Text(name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600))),
             Text(ArabicFormat.number(count), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.bold, color: count == 0 ? AppColors.textMuted : AppColors.inventory)),
             const SizedBox(width: 4),
@@ -2264,6 +2180,43 @@ class _ShortcutChip extends StatelessWidget {
       onPressed: onTap,
     );
   }
+}
+
+/// «استلام مشتريات» مع عدد الطلبات التي تنتظر الدخول للمخزون.
+class _ReceiptsChip extends StatefulWidget {
+  const _ReceiptsChip();
+
+  @override
+  State<_ReceiptsChip> createState() => _ReceiptsChipState();
+}
+
+class _ReceiptsChipState extends State<_ReceiptsChip> {
+  int _count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final n = (await context.read<AppState>().fetchPurchaseReceipts()).length;
+      if (mounted) setState(() => _count = n);
+    } catch (_) {
+      // بلا عدد: الشاشة نفسها تعرض الخطأ عند فتحها.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _ShortcutChip(
+        icon: Icons.move_to_inbox_outlined,
+        label: _count == 0 ? 'استلام مشتريات' : 'استلام مشتريات ${ArabicFormat.number(_count)}',
+        onTap: () async {
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PurchaseReceiptsScreen()));
+          _load();
+        },
+      );
 }
 
 /// حقل اختيار النوع أو المكينة في نموذج الصنف.

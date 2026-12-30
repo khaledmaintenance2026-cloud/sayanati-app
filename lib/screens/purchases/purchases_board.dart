@@ -194,7 +194,8 @@ class PurchasesBoardState extends State<PurchasesBoard> {
       target.insert(idx < 0 ? 0 : idx, card);
     });
     try {
-      await _service.move(card.id, body);
+      final added = await _service.move(card.id, body);
+      if (added != null && mounted) _say(added);
       if (invoice != null) {
         final msg = await uploadMoveInvoice(card.id, invoice);
         if (mounted) _say(msg);

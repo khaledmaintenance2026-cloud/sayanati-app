@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../services/api_client.dart';
 import '../../services/constants.dart';
+import 'purchases_strings.dart';
 
 /// أعمدة لوحة المشتريات بالترتيب (نفس قيم status على السيرفر — routes/purchases.js).
 const List<String> kPurchaseStatuses = ['requested', 'ordered', 'arrived', 'verified'];
@@ -393,9 +394,11 @@ class PurchasesService {
   }
 
   /// نقل الكرت — راجع PATCH /api/purchases/:id/move على السيرفر لكل الحقول.
-  Future<PurchaseRequest> move(String id, Map<String, dynamic> body) async {
+  /// يرجع نصًا للمستخدم لو دخلت الكمية المخزون مع النقل (عند «وصلت القطعة»)، وإلا null.
+  Future<String?> move(String id, Map<String, dynamic> body) async {
     final data = await _api.patch('/purchases/$id/move', body) as Map<String, dynamic>;
-    return PurchaseRequest.fromApi(data['purchase'] as Map<String, dynamic>);
+    final a = data['added_to_inventory'];
+    return a is Map ? '${tr('stock_added')}: ${a['itemName']} +${a['quantity']}' : null;
   }
 
   Future<PurchaseRequest> approve(String id, {String? note, String? assignee}) async {

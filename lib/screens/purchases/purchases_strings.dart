@@ -144,6 +144,8 @@ const Map<String, List<String>> _t = {
   'read_only': ['للاطلاع فقط', 'View only'],
   'ev_created': ['أُنشئ الطلب', 'Created'],
   'ev_moved': ['نُقل', 'Moved'],
+  'ev_received': ['استُلمت في المخزون', 'Received in stock'],
+  'stock_added': ['دخلت المخزون', 'Added to stock'],
   'ev_moved_back': ['أُرجع', 'Moved back'],
   'ev_reopened': ['أُعيد الطلب', 'Requested again'],
   'ev_edited': ['عُدّل', 'Edited'],

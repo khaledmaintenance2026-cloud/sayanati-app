@@ -10,6 +10,7 @@ import '../../services/api_client.dart';
 import '../../services/app_state.dart';
 import '../../services/arabic_format.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/part_thumb.dart';
 import '../../widgets/common.dart';
 import 'stock_issue_picker_screen.dart';
 
@@ -145,6 +146,7 @@ class _StockIssueFormScreenState extends State<StockIssueFormScreen> {
               children: [
                 for (final r in state.partRequests.where((r) => _draft.requests.contains(r.id)))
                   _line(
+                    photos: requestPhotos(r, state.inventoryItems.where((i) => i.id == r.itemId).firstOrNull),
                     title: '${r.itemName} × ${ArabicFormat.number(r.quantity)}',
                     subtitle: 'طلب ${r.requestedBy}${r.workOrderId == null ? '' : ' · البلاغ #${r.workOrderId}'}',
                     trailing: _remove(() => _draft.requests.remove(r.id)),
@@ -154,6 +156,7 @@ class _StockIssueFormScreenState extends State<StockIssueFormScreen> {
                     final max = i.quantity - _draft.takenByRequests(i.id, state.partRequests);
                     final v = _draft.stock[i.id]!;
                     return _line(
+                      photos: i.allPhotos,
                       title: i.name,
                       subtitle: 'المتوفر ${ArabicFormat.number(i.quantity)} ${i.unit}',
                       warn: v > max,
@@ -161,7 +164,7 @@ class _StockIssueFormScreenState extends State<StockIssueFormScreen> {
                     );
                   }),
                 for (final c in state.custodyItems.where((c) => _draft.tools.contains(c.id)))
-                  _line(title: c.name, subtitle: 'عهدة تُرجَع', trailing: _remove(() => _draft.tools.remove(c.id))),
+                  _line(photos: const [], icon: Icons.handyman_outlined, title: c.name, subtitle: 'عهدة تُرجَع', trailing: _remove(() => _draft.tools.remove(c.id))),
                 TextButton.icon(
                   style: TextButton.styleFrom(foregroundColor: AppColors.inventory, minimumSize: const Size.fromHeight(52)),
                   onPressed: _saving ? null : _pick,
@@ -249,11 +252,13 @@ class _StockIssueFormScreenState extends State<StockIssueFormScreen> {
 
   Widget _remove(VoidCallback run) => IconButton(tooltip: 'إزالة من السند', icon: const Icon(Icons.close, size: 20, color: AppColors.textMuted), onPressed: _saving ? null : () => setState(run));
 
-  Widget _line({required String title, required String subtitle, required Widget trailing, bool warn = false}) => Container(
-        padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 4, 6),
+  Widget _line({required List<String> photos, IconData icon = Icons.inventory_2_outlined, required String title, required String subtitle, required Widget trailing, bool warn = false}) => Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
         decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.divider))),
         child: Row(
           children: [
+            PartThumb(urls: photos, size: 44, icon: icon),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

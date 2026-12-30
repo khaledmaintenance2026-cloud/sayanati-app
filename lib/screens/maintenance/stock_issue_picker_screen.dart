@@ -6,6 +6,7 @@ import '../../models/stock_issue.dart';
 import '../../services/app_state.dart';
 import '../../services/arabic_format.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/part_thumb.dart';
 import '../reference/reference_service.dart' show normalize, searchWords;
 
 /// اختيار محتوى سند الصرف: كل ما يُختار يُضاف للسند مباشرة، ثم «تم».
@@ -97,6 +98,7 @@ class _StockIssuePickerScreenState extends State<StockIssuePickerScreen> {
                     final max = i.quantity - _draft.takenByRequests(i.id, state.partRequests);
                     final sub = [if (machines[i.machineId] != null) machines[i.machineId]!, if (i.partNo != null) '#${i.partNo}'].join(' · ');
                     return _Row(
+                      thumb: PartThumb(urls: i.allPhotos, size: 52),
                       title: i.name,
                       subtitle: '${i.quantity > 0 ? 'المتوفر ${ArabicFormat.number(i.quantity)} ${i.unit}' : 'غير متوفر'}${sub.isEmpty ? '' : ' · $sub'}',
                       muted: i.quantity <= 0,
@@ -111,7 +113,7 @@ class _StockIssuePickerScreenState extends State<StockIssuePickerScreen> {
                     final c = shownTools[n];
                     final on = _draft.tools.contains(c.id);
                     void toggle() => setState(() => on ? _draft.tools.remove(c.id) : _draft.tools.add(c.id));
-                    return _Row(title: c.name, subtitle: [c.category, c.code].whereType<String>().join(' · '), onTap: toggle, trailing: Checkbox(value: on, activeColor: AppColors.inventory, onChanged: (_) => toggle()));
+                    return _Row(thumb: const PartThumb(urls: [], size: 52, icon: Icons.handyman_outlined), title: c.name, subtitle: [c.category, c.code].whereType<String>().join(' · '), onTap: toggle, trailing: Checkbox(value: on, activeColor: AppColors.inventory, onChanged: (_) => toggle()));
                   }),
                   list(shownRequests.length, pending.isEmpty ? 'لا توجد طلبات بانتظار الصرف' : 'لا يوجد طلب بهذا الاسم', (n) {
                     final r = shownRequests[n];
@@ -125,6 +127,7 @@ class _StockIssuePickerScreenState extends State<StockIssuePickerScreen> {
                     final short = item != null && !on && item.quantity - used < r.quantity;
                     void toggle() => setState(() => on ? _draft.requests.remove(r.id) : _draft.requests.add(r.id));
                     return _Row(
+                      thumb: PartThumb(urls: requestPhotos(r, item), size: 52),
                       title: '${r.itemName} × ${ArabicFormat.number(r.quantity)}',
                       subtitle: [
                         r.requestedBy,
@@ -156,13 +159,17 @@ class _StockIssuePickerScreenState extends State<StockIssuePickerScreen> {
   }
 }
 
+/// صور الطلب نفسه، وإلا صور صنفه في المخزون.
+List<String> requestPhotos(PartRequest r, InventoryItem? item) => r.photos.isNotEmpty ? r.photos : (item?.allPhotos ?? const []);
+
 class _Row extends StatelessWidget {
+  final Widget thumb;
   final String title;
   final String subtitle;
   final Widget trailing;
   final bool muted;
   final VoidCallback? onTap;
-  const _Row({required this.title, required this.subtitle, required this.trailing, this.muted = false, this.onTap});
+  const _Row({required this.thumb, required this.title, required this.subtitle, required this.trailing, this.muted = false, this.onTap});
 
   @override
   Widget build(BuildContext context) => InkWell(
@@ -171,6 +178,8 @@ class _Row extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
             children: [
+              thumb,
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

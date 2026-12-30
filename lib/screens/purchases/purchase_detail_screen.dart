@@ -74,7 +74,8 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
     body['from_status'] = p.status;
     setState(() => _busy = true);
     try {
-      await _service.move(p.id, body);
+      final added = await _service.move(p.id, body);
+      if (added != null && mounted) _say(added);
       if (invoice != null) {
         final msg = await uploadMoveInvoice(p.id, invoice);
         if (mounted) _say(msg);
