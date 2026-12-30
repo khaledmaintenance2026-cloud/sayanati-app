@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -12,11 +13,14 @@ import '../../services/app_state.dart';
 import '../../services/arabic_format.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/part_thumb.dart';
 import '../reference/reference_service.dart';
+import 'stock_issue_picker_screen.dart' show IssueStepper;
 
-/// استمارة «طلب قطعة من المخزون» (طلب خالد 2026-12-17): تُفتح من زر طلب قطعة
+/// استمارة «طلب قطع من المخزون» (طلب خالد 2026-12-17، وسلة الطلبات 2026-12-30: عدة قطع
+/// لنفس الشخص بإرسال واحد، ولكل قطعة كميتها): تُفتح من زر طلب قطعة
 /// في شاشة إغلاق البلاغ ومن تبويب المخزون، بدل صفحة الكتالوج الخارجية.
-/// الطلب يصل فورًا لجروب الصيانة ولأمين المخزون (واتساب + إشعار)، مربوطًا
+/// الطلب يصل فورًا لأمين المخزون برسالة واحدة (واتساب + إشعار)، مربوطًا
 /// بالبلاغ والخط والماكينة. لو القطعة غير متوفرة يحوّلها أمين المخزون من كرت
 /// الطلب لطلب مشتريات (POST /inventory/part-requests/:id/to-purchase).
 class PartRequestFormScreen extends StatefulWidget {
@@ -38,8 +42,35 @@ class _PickedPhoto {
 }
 
 const int _kMaxPhotos = 3;
+const int _kMaxLines = 30;
+const int _kMaxQty = 9999;
+// السيرفر يقبل ١٢ ميجابايت للطلب كله، فنوقف إضافة الصور قبلها.
+const int _kMaxPhotoBytes = 11 * 1024 * 1024;
+
+/// قطعة في السلة: صنف من المخزون، أو قطعة غير مسجلة ببياناتها.
+class _CartLine {
+  final InventoryItem? item;
+  final Map<String, dynamic> details;
+  final String name;
+  final bool needsDesign;
+  final List<_PickedPhoto> photos;
+  int qty;
+  _CartLine({this.item, required this.name, this.details = const {}, this.needsDesign = false, this.photos = const [], this.qty = 1});
+
+  Map<String, dynamic> toBody() => {
+        if (item != null) 'itemId': item!.id else 'itemName': name,
+        ...details,
+        'quantity': qty,
+        'needsDesign': needsDesign,
+        if (photos.isNotEmpty) 'photos': photos.map((p) => p.dataUrl).toList(),
+      };
+}
 
 class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
+  final List<_CartLine> _cart = [];
+  // رقم ثابت لهذه السلة: لو أُعيد الإرسال بعد انقطاع الشبكة لا تتكرر الطلبات.
+  final _clientRef = '${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 30)}';
+  // القطعة قيد التعبئة (يدوية، من الكتالوج، أو من اقتراح الذكاء) قبل دخولها السلة.
   final List<_PickedPhoto> _photos = [];
   final _searchCtrl = TextEditingController();
   // بيانات القطعة اليدوية (تُعبّأ من الكتالوج أو من الذكاء أو يكتبها الفني).
@@ -71,7 +102,7 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
   @override
   void initState() {
     super.initState();
-    _item = widget.preselected;
+    if (widget.preselected != null) _cart.add(_CartLine(item: widget.preselected, name: widget.preselected!.name));
     final appState = context.read<AppState>();
     if (!appState.inventoryItemsLoaded) appState.reloadInventoryItems();
     appState.partAiEnabled().then((v) {
@@ -96,9 +127,12 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
     super.dispose();
   }
 
-  bool get _canSubmit =>
-      // خالد 2026-12-20: الإلزامي الوحيد اسم القطعة بالعربي، وكل الباقي اختياري.
-      !_submitting && (_item != null || (_custom && _nameArCtrl.text.trim().isNotEmpty));
+  /// في الاستمارة قطعة مكتملة لم تدخل السلة بعد. الإلزامي الوحيد اسم القطعة (خالد 2026-12-20).
+  bool get _editing => _item != null || _custom;
+  bool get _draftReady => _item != null || (_custom && _nameArCtrl.text.trim().isNotEmpty);
+  // قطعة بدأ تعبئتها بلا اسم توقف الإرسال، حتى لا تضيع دون أن ينتبه.
+  bool get _canSubmit => !_submitting && !_aiBusy && (_editing ? _draftReady : _cart.isNotEmpty);
+  int get _total => _cart.length + (_draftReady ? 1 : 0);
 
   String _machineName(RefRow part) {
     final m = _machinesById['${part['machine_id']}'];
@@ -114,23 +148,60 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
     return null;
   }
 
-  void _selectItem(InventoryItem item) => setState(() {
-        _item = item;
-        _custom = false;
-        _searchCtrl.clear();
+  int _qtyInCart(String itemId) => _cart.where((l) => l.item?.id == itemId).fold(0, (n, l) => n + l.qty);
+
+  /// كمية صنف المخزون في السلة: ٠ يحذفه، وصنف موجود تتغير كميته بدل سطر ثانٍ.
+  void _setItemQty(InventoryItem item, int qty) => setState(() {
+        final i = _cart.indexWhere((l) => l.item?.id == item.id);
+        if (i < 0) {
+          if (qty > 0 && _cart.length < _kMaxLines) _cart.add(_CartLine(item: item, name: item.name, qty: qty));
+        } else if (qty <= 0) {
+          _cart.removeAt(i);
+        } else {
+          _cart[i].qty = min(qty, _kMaxQty);
+        }
       });
+
+  void _selectItem(InventoryItem item) {
+    _setItemQty(item, _qtyInCart(item.id) + 1);
+    setState(_searchCtrl.clear);
+  }
+
+  /// ينقل القطعة قيد التعبئة إلى السلة ويفرّغ الاستمارة لقطعة جديدة.
+  void _addDraft() {
+    final item = _item;
+    String? t(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+    final ai = _aiSuggestion == null ? null : {'visualDesc': _aiSuggestion!['visual_desc'] ?? '', 'suggestion': _aiSuggestion};
+    final refId = _refPart?['id']?.toString();
+    final line = _CartLine(
+      item: item,
+      name: item?.name ?? _nameArCtrl.text.trim(),
+      qty: _qty + (item == null ? 0 : _qtyInCart(item.id)),
+      needsDesign: item == null && _needsDesign,
+      photos: List.of(_photos),
+      details: {
+        if (item == null && t(_nameEnCtrl) != null) 'itemNameEn': t(_nameEnCtrl),
+        if (item == null && t(_partNoCtrl) != null) 'partNo': t(_partNoCtrl),
+        if (item == null && t(_makerCtrl) != null) 'maker': t(_makerCtrl),
+        if (item == null && t(_modelCtrl) != null) 'model': t(_modelCtrl),
+        if (refId != null) 'refPartId': refId,
+        if (ai != null) 'ai': ai,
+      },
+    );
+    setState(() {
+      if (item != null) _cart.removeWhere((l) => l.item?.id == item.id);
+      _cart.add(line);
+    });
+    _clearSelection();
+  }
 
   /// قطعة من الكتالوج: لو رقمها موجود بالمخزون نختار صنف المخزون، وإلا نعبّئ الاستمارة ببياناتها.
   void _selectRefPart(RefRow part) {
     final inStock = _inventoryByPartNo('${part['part_no'] ?? ''}');
+    if (inStock != null) return _selectItem(inStock);
     setState(() {
       _refPart = part;
       _searchCtrl.clear();
-      if (inStock != null) {
-        _item = inStock;
-        _custom = false;
-        return;
-      }
       _item = null;
       _custom = true;
       _nameArCtrl.text = '${part['name_ar'] ?? ''}'.trim();
@@ -146,41 +217,52 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
         _refPart = null;
         _custom = false;
         _aiSuggestion = null;
+        _aiError = null;
+        _qty = 1;
+        _needsDesign = false;
+        _photos.clear();
         for (final c in [_nameArCtrl, _nameEnCtrl, _partNoCtrl, _makerCtrl, _modelCtrl]) {
           c.clear();
         }
       });
 
   Future<void> _submit() async {
+    if (_draftReady) _addDraft();
     setState(() {
       _submitting = true;
       _error = null;
     });
-    final nameAr = _nameArCtrl.text.trim();
-    final nameEn = _nameEnCtrl.text.trim();
     try {
-      await context.read<AppState>().createPartRequest(
-            itemId: _item?.id,
-            itemName: _item == null ? nameAr : null,
-            itemNameEn: _item == null ? nameEn : null,
-            partNo: _item == null ? _partNoCtrl.text : null,
-            maker: _item == null ? _makerCtrl.text : null,
-            model: _item == null ? _modelCtrl.text : null,
-            refPartId: _refPart?['id']?.toString(),
-            quantity: _qty,
+      await context.read<AppState>().createPartBasket(
+            clientRef: _clientRef,
             workOrderId: widget.workOrder?.id,
-            notes: _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
-            needsDesign: _item == null && _needsDesign,
-            photos: _photos.map((p) => p.dataUrl).toList(),
-            ai: _aiSuggestion == null ? null : {'visualDesc': _aiSuggestion!['visual_desc'] ?? '', 'suggestion': _aiSuggestion},
+            notes: _notesCtrl.text,
+            lines: [for (final l in _cart) l.toBody()],
           );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _submitting = false;
-        _error = 'تعذّر إرسال الطلب: $e';
+        _error = 'تعذّر إرسال الطلب: ${'$e'.replaceFirst('Exception: ', '')}';
       });
     }
+  }
+
+  /// الرجوع بسلة فيها قطع يمسحها، فنسأل أولًا.
+  Future<void> _confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ترك السلة؟', style: TextStyle(fontSize: 16)),
+        content: const Text('فيها قطع لم تُرسل، وستُمسح.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('اترك السلة')),
+          FilledButton(style: FilledButton.styleFrom(backgroundColor: AppColors.inventory), onPressed: () => Navigator.of(ctx).pop(false), child: const Text('أكمل الطلب')),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.of(context).pop();
   }
 
   Future<_PickedPhoto?> _readPhoto(ImageSource source, {double maxWidth = 1600, int quality = 80}) async {
@@ -199,7 +281,13 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
 
   Future<void> _pickPhoto(ImageSource source) async {
     final p = await _readPhoto(source);
-    if (p != null && mounted) setState(() => _photos.add(p));
+    if (p == null || !mounted) return;
+    final used = [..._photos, for (final l in _cart) ...l.photos].fold<int>(0, (n, x) => n + x.dataUrl.length);
+    if (used + p.dataUrl.length > _kMaxPhotoBytes) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('صور السلة وصلت الحد. أرسلها ثم ابدأ سلة جديدة')));
+      return;
+    }
+    setState(() => _photos.add(p));
   }
 
   Future<ImageSource?> _askSource() => showModalBottomSheet<ImageSource>(
@@ -309,13 +397,65 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
   }
 
   Future<void> _browseAll() async {
-    final picked = await Navigator.of(context).push<_BrowsePick>(
-      MaterialPageRoute(builder: (_) => _BrowsePartsScreen(items: context.read<AppState>().inventoryItems, ref: _ref, refError: _refError)),
+    final picked = await Navigator.of(context).push<RefRow>(
+      MaterialPageRoute(
+        builder: (_) => _BrowsePartsScreen(
+          items: context.read<AppState>().inventoryItems,
+          ref: _ref,
+          refError: _refError,
+          qtyOf: _qtyInCart,
+          onQty: _setItemQty,
+          count: () => _cart.length,
+        ),
+      ),
     );
-    if (picked == null) return;
-    if (picked.item != null) _selectItem(picked.item!);
-    if (picked.ref != null) _selectRefPart(picked.ref!);
+    if (picked != null && mounted) _selectRefPart(picked);
   }
+
+  Widget _cartBox() => Container(
+        decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(13)),
+        child: Column(
+          children: [
+            for (final l in _cart) ...[
+              if (l != _cart.first) const Divider(height: 1, color: AppColors.divider),
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(10, 6, 4, 6),
+                child: Row(
+                  children: [
+                    if (l.photos.isNotEmpty)
+                      ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.memory(l.photos.first.bytes, width: 48, height: 48, fit: BoxFit.cover))
+                    else
+                      PartThumb(urls: l.item?.allPhotos ?? const [], size: 48),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(l.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                          Text(
+                            l.item == null
+                                ? (l.needsDesign ? 'غير مسجلة، تحتاج تصميمًا' : 'غير مسجلة بالمخزون')
+                                : l.item!.quantity <= 0
+                                    ? 'غير متوفر، يُحوّل للمشتريات'
+                                    : 'المتوفر ${ArabicFormat.number(l.item!.quantity)} ${l.item!.unit}',
+                            style: TextStyle(fontSize: 12, color: l.item == null || l.item!.quantity >= l.qty ? AppColors.textMuted : AppColors.warningText),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IssueStepper(
+                      value: l.qty,
+                      max: _kMaxQty,
+                      showMax: false,
+                      onChanged: (v) => setState(() => v <= 0 ? _cart.remove(l) : l.qty = v),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
 
   Widget _photosRow() {
     return SizedBox(
@@ -385,98 +525,108 @@ class _PartRequestFormScreenState extends State<PartRequestFormScreen> {
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final wo = widget.workOrder;
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('طلب قطعة من المخزون'), centerTitle: true),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          children: [
-            if (wo != null) _WorkOrderCard(report: wo),
-            if (wo != null) const SizedBox(height: 16),
-            _label('القطعة', required: true),
-            const SizedBox(height: 6),
-            if (_aiBusy)
-              const InfoNote(text: 'جارٍ التعرّف على القطعة من الصورة… قد يأخذ حتى دقيقتين (أو أكثر لو فيه صور قبلك)، وتقدر تكمل باقي الاستمارة.', color: AppColors.inventory, icon: Icons.auto_awesome)
-            else if (_aiError != null)
-              InfoNote(text: _aiError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
-            if (_aiBusy || _aiError != null) const SizedBox(height: 8),
-            if (_aiSuggestion != null && !_aiBusy) ...[
-              _AiResultCard(suggestion: _aiSuggestion!),
-              const SizedBox(height: 8),
-            ],
-            if (_item != null)
-              _SelectedItemCard(item: _item!, onClear: _clearSelection)
-            else if (_custom)
-              _buildManualFields()
-            else
-              _buildPicker(appState),
-            const SizedBox(height: 14),
-            _label('الكمية', required: true),
-            const SizedBox(height: 6),
-            _QuantityStepper(
-              value: _qty,
-              unit: _item?.unit ?? 'قطعة',
-              onChanged: (v) => setState(() => _qty = v),
+    return PopScope(
+      canPop: _total == 0 || _submitting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('طلب قطع من المخزون'), centerTitle: true),
+        body: SafeArea(
+          child: AbsorbPointer(
+            absorbing: _submitting,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              children: [
+                if (wo != null) ...[_WorkOrderCard(report: wo), const SizedBox(height: 16)],
+                if (_cart.isNotEmpty) ...[
+                  _label('سلة الطلبات (${ArabicFormat.number(_cart.length)})'),
+                  const SizedBox(height: 6),
+                  _cartBox(),
+                  const SizedBox(height: 16),
+                ],
+                _label(_cart.isEmpty ? 'القطعة' : 'أضف قطعة أخرى', required: _cart.isEmpty),
+                const SizedBox(height: 6),
+                if (_aiBusy)
+                  const InfoNote(text: 'جارٍ التعرّف على القطعة من الصورة… قد يأخذ حتى دقيقتين (أو أكثر لو فيه صور قبلك).', color: AppColors.inventory, icon: Icons.auto_awesome)
+                else if (_aiError != null)
+                  InfoNote(text: _aiError!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
+                if (_aiBusy || _aiError != null) const SizedBox(height: 8),
+                if (_aiSuggestion != null && !_aiBusy) ...[
+                  _AiResultCard(suggestion: _aiSuggestion!),
+                  const SizedBox(height: 8),
+                ],
+                if (_editing) ..._draftFields() else if (_cart.length < _kMaxLines) _buildPicker(appState) else const Text('وصلت السلة للحد الأقصى، أرسلها ثم ابدأ سلة جديدة.'),
+                const SizedBox(height: 14),
+                _label('ملاحظات على الطلب كله (اختياري)'),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: _notesCtrl,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: _decoration(hint: 'مثال: المقاس أو سبب الاستعجال'),
+                ),
+              ],
             ),
-            if (_item != null && _item!.quantity < _qty) ...[
-              const SizedBox(height: 10),
-              InfoNote(
-                text: _item!.quantity <= 0
-                    ? 'هذه القطعة غير متوفرة بالمخزون حاليًا. أرسل الطلب، وأمين المخزون يحوّله لطلب مشتريات.'
-                    : 'المتوفر ${ArabicFormat.number(_item!.quantity)} فقط. أرسل الطلب، وأمين المخزون يحوّل الناقص لطلب مشتريات.',
-                color: AppColors.warningText,
-                icon: Icons.warning_amber_rounded,
-              ),
-            ],
-            if (_item == null && _custom) ...[
-              const SizedBox(height: 6),
-              CheckboxListTile(
-                value: _needsDesign,
-                onChanged: (v) => setState(() => _needsDesign = v ?? false),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                title: const Text('تحتاج القطعة تصميمًا قبل توفيرها', style: TextStyle(fontSize: 13)),
-                subtitle: const Text('تذهب أولًا للمصمم قبل الصرف', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
-              ),
-            ],
-            const SizedBox(height: 14),
-            _label('صور القطعة (اختياري، حتى ٣)'),
-            const SizedBox(height: 6),
-            _photosRow(),
-            const SizedBox(height: 14),
-            _label('ملاحظات (اختياري)'),
-            const SizedBox(height: 6),
-            TextField(
-              controller: _notesCtrl,
-              minLines: 2,
-              maxLines: 4,
-              decoration: _decoration(hint: 'مثال: المقاس أو سبب الاستعجال'),
+          ),
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + MediaQuery.of(context).viewInsets.bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_error != null) ...[
+                  InfoNote(text: _error!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
+                  const SizedBox(height: 8),
+                ],
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.inventory, minimumSize: const Size.fromHeight(50)),
+                  onPressed: _canSubmit ? _submit : null,
+                  icon: _submitting ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: AppColors.inventory)) : const Icon(Icons.send, size: 18),
+                  label: Text(_editing && !_draftReady ? 'اكتب اسم القطعة أولًا' : _total == 0 ? 'أضف قطعة أولًا' : 'إرسال الطلب (${ArabicFormat.number(_total)})'),
+                ),
+              ],
             ),
-            const SizedBox(height: 14),
-            const InfoNote(
-              text: 'يصل الطلب فورًا لجروب الصيانة ولأمين المخزون (واتساب + إشعار داخل التطبيق)، ويصلك إشعار عند الصرف أو التحويل للمشتريات.',
-              color: AppColors.inventory,
-              icon: Icons.send_outlined,
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 10),
-              InfoNote(text: _error!, color: const Color(0xFFB3261E), icon: Icons.error_outline),
-            ],
-            const SizedBox(height: 18),
-            _submitting
-                ? const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(color: AppColors.inventory)))
-                : PrimaryButton(
-                    label: 'إرسال الطلب',
-                    color: AppColors.inventory,
-                    icon: Icons.send,
-                    onPressed: _canSubmit ? _submit : null,
-                  ),
-          ],
+          ),
         ),
       ),
     );
   }
+
+  /// القطعة قيد التعبئة: بياناتها وكميتها وصورها، ثم «أضف للسلة».
+  List<Widget> _draftFields() => [
+        if (_item != null) _SelectedItemCard(item: _item!, onClear: _clearSelection) else _buildManualFields(),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(child: _label('الكمية')),
+            IssueStepper(value: _qty, max: _kMaxQty, showMax: false, onChanged: (v) => setState(() => _qty = v < 1 ? 1 : v)),
+          ],
+        ),
+        if (_item == null)
+          CheckboxListTile(
+            value: _needsDesign,
+            onChanged: (v) => setState(() => _needsDesign = v ?? false),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('تحتاج القطعة تصميمًا قبل توفيرها', style: TextStyle(fontSize: 13)),
+            subtitle: const Text('تذهب أولًا للمصمم قبل الصرف', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+          ),
+        const SizedBox(height: 8),
+        _label('صور القطعة (اختياري، حتى ٣)'),
+        const SizedBox(height: 6),
+        _photosRow(),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _draftReady && _cart.length < _kMaxLines ? _addDraft : null,
+          style: OutlinedButton.styleFrom(foregroundColor: AppColors.inventory, minimumSize: const Size.fromHeight(48), side: BorderSide(color: AppColors.inventory.withOpacity(0.5))),
+          icon: const Icon(Icons.add_shopping_cart, size: 18),
+          label: const Text('أضف للسلة'),
+        ),
+      ];
 
   /// طرق اختيار القطعة: بحث موحّد، تصفح القائمة، التعرّف بالصورة، كتابة يدوية، فتح الكتالوج.
   Widget _buildPicker(AppState appState) {
@@ -737,29 +887,6 @@ class _StockPill extends StatelessWidget {
   }
 }
 
-class _QuantityStepper extends StatelessWidget {
-  final int value;
-  final String unit;
-  final ValueChanged<int> onChanged;
-  const _QuantityStepper({required this.value, required this.unit, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(13)),
-      child: Row(
-        children: [
-          IconButton(onPressed: () => onChanged(value + 1), icon: const Icon(Icons.add)),
-          Expanded(
-            child: Text('${ArabicFormat.number(value)} $unit', textAlign: TextAlign.center, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-          ),
-          IconButton(onPressed: value > 1 ? () => onChanged(value - 1) : null, icon: const Icon(Icons.remove)),
-        ],
-      ),
-    );
-  }
-}
-
 class _SectionHeader extends StatelessWidget {
   final String text;
   final IconData icon;
@@ -783,17 +910,24 @@ String _codeLine(List<String?> parts) => parts.where((s) => s != null && s.trim(
 
 class _InventoryTile extends StatelessWidget {
   final InventoryItem item;
-  final VoidCallback onTap;
-  const _InventoryTile({required this.item, required this.onTap});
+  final VoidCallback? onTap;
+
+  /// null = يظهر الرصيد فقط والضغط يضيف القطعة.
+  final Widget? stepper;
+  const _InventoryTile({required this.item, this.onTap, this.stepper});
 
   @override
   Widget build(BuildContext context) {
-    final sub = _codeLine([item.nameEn, item.partNo == null ? null : '#${item.partNo}', item.category]);
+    final stock = item.quantity > 0 ? 'المتوفر ${ArabicFormat.number(item.quantity)} ${item.unit}' : 'غير متوفر';
+    final sub = _codeLine([if (stepper != null) stock, if (stepper == null) item.nameEn, item.partNo == null ? null : '#${item.partNo}', if (stepper == null) item.category]);
     return ListTile(
       dense: true,
+      contentPadding: const EdgeInsetsDirectional.only(start: 12, end: 6),
+      horizontalTitleGap: 10,
+      leading: PartThumb(urls: item.allPhotos, size: 44),
       title: Text(item.name, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
       subtitle: sub.isEmpty ? null : Text(sub, style: const TextStyle(fontSize: 11.5)),
-      trailing: _StockPill(item: item),
+      trailing: stepper ?? _StockPill(item: item),
       onTap: onTap,
     );
   }
@@ -866,19 +1000,16 @@ class _AiResultCard extends StatelessWidget {
   }
 }
 
-/// اختيار من شاشة التصفح: صنف مخزون أو قطعة كتالوج.
-class _BrowsePick {
-  final InventoryItem? item;
-  final RefRow? ref;
-  const _BrowsePick({this.item, this.ref});
-}
-
 /// «تصفح كل القطع»: المخزون مجمّع بالفئة، والكتالوج مجمّع بالمكينة، مع فلتر بحث.
+/// أصناف المخزون تدخل السلة هنا مباشرة بكمياتها، وقطعة الكتالوج ترجع للاستمارة.
 class _BrowsePartsScreen extends StatefulWidget {
   final List<InventoryItem> items;
   final ReferenceData? ref;
   final String? refError;
-  const _BrowsePartsScreen({required this.items, required this.ref, required this.refError});
+  final int Function(String itemId) qtyOf;
+  final void Function(InventoryItem item, int qty) onQty;
+  final int Function() count;
+  const _BrowsePartsScreen({required this.items, required this.ref, required this.refError, required this.qtyOf, required this.onQty, required this.count});
 
   @override
   State<_BrowsePartsScreen> createState() => _BrowsePartsScreenState();
@@ -940,11 +1071,15 @@ class _BrowsePartsScreenState extends State<_BrowsePartsScreen> {
                           children: [
                             for (final k in invKeys)
                               ExpansionTile(
+                                key: ValueKey('$k${words.isNotEmpty}'), // يُعاد فتحه عند بدء البحث
                                 initiallyExpanded: words.isNotEmpty || invKeys.length == 1,
                                 title: Text('$k (${ArabicFormat.number(invGroups[k]!.length)})', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                                 children: [
                                   for (final i in invGroups[k]!)
-                                    _InventoryTile(item: i, onTap: () => Navigator.of(context).pop(_BrowsePick(item: i))),
+                                    _InventoryTile(
+                                      item: i,
+                                      stepper: IssueStepper(value: widget.qtyOf(i.id), max: _kMaxQty, showMax: false, onChanged: (v) => setState(() => widget.onQty(i, v))),
+                                    ),
                                 ],
                               ),
                           ],
@@ -962,11 +1097,12 @@ class _BrowsePartsScreenState extends State<_BrowsePartsScreen> {
                               children: [
                                 for (final k in refKeys)
                                   ExpansionTile(
-                                    initiallyExpanded: words.isNotEmpty || refKeys.length == 1,
+                                    key: ValueKey('$k${words.isNotEmpty}'), // يُعاد فتحه عند بدء البحث
+                                initiallyExpanded: words.isNotEmpty || refKeys.length == 1,
                                     title: Text('$k (${ArabicFormat.number(refGroups[k]!.length)})', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                                     children: [
                                       for (final p in refGroups[k]!)
-                                        _RefPartTile(part: p, machine: '', inStock: null, onTap: () => Navigator.of(context).pop(_BrowsePick(ref: p))),
+                                        _RefPartTile(part: p, machine: '', inStock: null, onTap: () => Navigator.of(context).pop(p)),
                                     ],
                                   ),
                               ],
@@ -975,6 +1111,16 @@ class _BrowsePartsScreenState extends State<_BrowsePartsScreen> {
               ),
             ),
           ],
+        ),
+        bottomNavigationBar: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.inventory, minimumSize: const Size.fromHeight(50)),
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(widget.count() == 0 ? 'تم' : 'تم، في السلة ${ArabicFormat.number(widget.count())}'),
+            ),
+          ),
         ),
       ),
     );

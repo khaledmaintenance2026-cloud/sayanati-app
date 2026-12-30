@@ -16,6 +16,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/part_thumb.dart';
 import '../reference/reference_service.dart' show normalize, searchWords;
+import 'inventory_analysis_screen.dart';
 import 'inventory_places_screen.dart';
 import 'inventory_quick_movement_sheet.dart';
 import 'part_request_form_screen.dart';
@@ -403,6 +404,14 @@ class _InventorySectionState extends State<InventorySection> {
             children: [
               if (canManage) _ShortcutChip(icon: Icons.outbox_outlined, label: 'سند صرف', onTap: () => openStockIssueForm(context)),
               if (canManage) const _ReceiptsChip(),
+              if (canManage)
+                _ShortcutChip(
+                  icon: Icons.insights_outlined,
+                  label: 'تحليل المخزون',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => InventoryAnalysisScreen(onOpenItem: (ctx, item) => _openItemForm(ctx, existing: item))),
+                  ),
+                ),
               if (widget.onQuickMovement != null) _ShortcutChip(icon: Icons.bolt_outlined, label: 'حركة سريعة', onTap: widget.onQuickMovement!),
               if (canManage && review > 0)
                 _ShortcutChip(icon: Icons.rate_review_outlined, label: 'للمراجعة ${ArabicFormat.number(review)}', color: AppColors.warningText, onTap: () => open(quick: _Quick.review)),
@@ -1711,7 +1720,7 @@ Future<void> openPartRequestSheet(
   );
   if (sent == true && context.mounted) {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم إرسال طلب القطعة لجروب الصيانة وأمين المخزون')),
+      const SnackBar(content: Text('تم إرسال الطلب لأمين المخزون')),
     );
   }
 }

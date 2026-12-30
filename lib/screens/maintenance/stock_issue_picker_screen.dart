@@ -124,11 +124,12 @@ class _StockIssuePickerScreenState extends State<StockIssuePickerScreen> {
                     }
                     // غير المختار الذي لا يكفي رصيده لا يُختار، حتى لا يُرفض السند كله.
                     final used = item == null ? 0 : _draft.takenByRequests(item.id, state.partRequests) + (_draft.stock[item.id] ?? 0);
+                    final n2 = on ? _draft.qtyOf(r) : r.quantity;
                     final short = item != null && !on && item.quantity - used < r.quantity;
-                    void toggle() => setState(() => on ? _draft.requests.remove(r.id) : _draft.requests.add(r.id));
+                    void toggle() => setState(() => on ? _draft.removeRequest(r.id) : _draft.requests.add(r.id));
                     return _Row(
                       thumb: PartThumb(urls: requestPhotos(r, item), size: 52),
-                      title: '${r.itemName} × ${ArabicFormat.number(r.quantity)}',
+                      title: '${r.itemName} × ${ArabicFormat.number(n2)}',
                       subtitle: [
                         r.requestedBy,
                         if (r.workOrderId != null) 'البلاغ #${r.workOrderId}${r.workOrderWhere.isEmpty ? '' : ' ${r.workOrderWhere}'}',
@@ -202,7 +203,10 @@ class IssueStepper extends StatelessWidget {
   final int value;
   final int max;
   final ValueChanged<int> onChanged;
-  const IssueStepper({super.key, required this.value, required this.max, required this.onChanged});
+
+  /// false عندما لا يحد الرصيد من الكمية (طلب قطعة): [max] هنا سقف للكتابة فقط.
+  final bool showMax;
+  const IssueStepper({super.key, required this.value, required this.max, required this.onChanged, this.showMax = true});
 
   Future<void> _type(BuildContext context) async {
     final ctrl = TextEditingController(text: '$value')..selection = TextSelection(baseOffset: 0, extentOffset: '$value'.length);
@@ -216,7 +220,7 @@ class IssueStepper extends StatelessWidget {
         }
 
         return AlertDialog(
-          title: Text('الكمية (المتوفر ${ArabicFormat.number(max)})', style: const TextStyle(fontSize: 16)),
+          title: Text(showMax ? 'الكمية (المتوفر ${ArabicFormat.number(max)})' : 'الكمية', style: const TextStyle(fontSize: 16)),
           content: TextField(controller: ctrl, autofocus: true, keyboardType: TextInputType.number, onSubmitted: (_) => done()),
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('إلغاء')),

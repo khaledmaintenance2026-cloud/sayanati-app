@@ -79,22 +79,31 @@ class IssueDraft {
   final Map<String, int> stock = {}; // رقم الصنف ← الكمية
   final Set<String> tools = {};
   final Set<String> requests = {};
+  final Map<String, int> requestQty = {}; // كمية مختلفة عن المطلوبة، لو غيّرها أمين المخزون
+
+  int qtyOf(PartRequest r) => requestQty[r.id] ?? r.quantity;
+
+  void removeRequest(String id) {
+    requests.remove(id);
+    requestQty.remove(id);
+  }
 
   int get count => stock.length + tools.length + requests.length;
 
   /// ما تأخذه الطلبات المختارة من رصيد الصنف نفسه، حتى لا يتجاوز المجموع المتوفر.
   int takenByRequests(String itemId, List<PartRequest> all) =>
-      all.where((r) => requests.contains(r.id) && r.itemId == itemId).fold(0, (s, r) => s + r.quantity);
+      all.where((r) => requests.contains(r.id) && r.itemId == itemId).fold(0, (s, r) => s + qtyOf(r));
 
   /// يحذف ما لم يعد متاحًا بعد تحديث البيانات.
   void prune(List<InventoryItem> items, List<CustodyItem> custody, List<PartRequest> all) {
     stock.removeWhere((id, _) => !items.any((i) => i.id == id));
     tools.removeWhere((id) => !custody.any((c) => c.id == id && !c.isAssigned));
     requests.removeWhere((id) => !all.any((r) => r.id == id && r.status == PartRequestStatus.pendingIssue));
+    requestQty.removeWhere((id, _) => !requests.contains(id));
   }
 
   List<Map<String, dynamic>> toLines(DateTime? toolsReturnAt) => [
-        for (final id in requests) {'kind': 'request', 'partRequestId': id},
+        for (final id in requests) {'kind': 'request', 'partRequestId': id, if (requestQty[id] != null) 'quantity': requestQty[id]},
         for (final e in stock.entries) {'kind': 'stock', 'itemId': e.key, 'quantity': e.value},
         for (final id in tools) {'kind': 'custody', 'custodyItemId': id, if (toolsReturnAt != null) 'expectedReturnAt': toolsReturnAt.toUtc().toIso8601String()},
       ];

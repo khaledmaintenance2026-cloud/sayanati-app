@@ -798,6 +798,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// سلة طلبات: عدة قطع بإرسال واحد ورسالة واحدة لأمين المخزون. [clientRef] ثابت للسلة،
+  /// فإعادة الإرسال بعد انقطاع الشبكة لا تكرر الطلبات.
+  Future<int> createPartBasket({required String clientRef, required List<Map<String, dynamic>> lines, String? workOrderId, String? notes}) async {
+    final hasPhotos = lines.any((l) => l['photos'] != null);
+    final data = await _api.post('/inventory/part-requests/basket', {
+      'clientRef': clientRef,
+      if (workOrderId != null) 'workOrderId': workOrderId,
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+      'lines': lines,
+    }, hasPhotos ? const Duration(seconds: 90) : kDefaultRequestTimeout);
+    final created = ((data['partRequests'] as List?) ?? const []).whereType<Map<String, dynamic>>().map(PartRequest.fromApi).toList();
+    final ids = created.map((r) => r.id).toSet();
+    partRequests.removeWhere((r) => ids.contains(r.id));
+    partRequests.insertAll(0, created.reversed);
+    _log('تم إرسال سلة طلبات: ${created.length}');
+    notifyListeners();
+    return created.length;
+  }
+
+  Future<Map<String, dynamic>> fetchInventoryAnalysis(int days) async => await _api.get('/inventory-analysis?days=$days') as Map<String, dynamic>;
+
   /// هل التعرّف على القطعة بالصورة مفعّل على السيرفر (يحتاج مفتاح Claude في .env).
   /// يُسأل مرة واحدة لكل تشغيل؛ أي خطأ = غير مفعّل فيختفي الزر.
   bool? _partAiEnabled;

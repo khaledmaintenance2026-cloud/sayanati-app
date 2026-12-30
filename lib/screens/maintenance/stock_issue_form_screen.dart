@@ -145,12 +145,32 @@ class _StockIssueFormScreenState extends State<StockIssueFormScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final r in state.partRequests.where((r) => _draft.requests.contains(r.id)))
-                  _line(
-                    photos: requestPhotos(r, state.inventoryItems.where((i) => i.id == r.itemId).firstOrNull),
-                    title: '${r.itemName} × ${ArabicFormat.number(r.quantity)}',
-                    subtitle: 'طلب ${r.requestedBy}${r.workOrderId == null ? '' : ' · البلاغ #${r.workOrderId}'}',
-                    trailing: _remove(() => _draft.requests.remove(r.id)),
-                  ),
+                  Builder(builder: (_) {
+                    final item = state.inventoryItems.where((i) => i.id == r.itemId).firstOrNull;
+                    final v = _draft.qtyOf(r);
+                    // سقف الزيادة: رصيد الصنف بعد بقية السند. طلب بلا صنف مسجل لا يحده رصيد.
+                    final max = item == null ? 9999 : item.quantity - _draft.takenByRequests(item.id, state.partRequests) + v - (_draft.stock[item.id] ?? 0);
+                    return _line(
+                      photos: requestPhotos(r, item),
+                      title: r.itemName,
+                      subtitle: 'طلب ${r.requestedBy} · المطلوب ${ArabicFormat.number(r.quantity)}${r.workOrderId == null ? '' : ' · البلاغ #${r.workOrderId}'}',
+                      warn: v > max,
+                      trailing: IssueStepper(
+                        value: v,
+                        max: max,
+                        showMax: item != null,
+                        onChanged: (n) => setState(() {
+                          if (n <= 0) {
+                            _draft.removeRequest(r.id);
+                          } else if (n == r.quantity) {
+                            _draft.requestQty.remove(r.id);
+                          } else {
+                            _draft.requestQty[r.id] = n;
+                          }
+                        }),
+                      ),
+                    );
+                  }),
                 for (final i in state.inventoryItems.where((i) => _draft.stock.containsKey(i.id)))
                   Builder(builder: (_) {
                     final max = i.quantity - _draft.takenByRequests(i.id, state.partRequests);
